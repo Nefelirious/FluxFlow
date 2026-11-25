@@ -46,6 +46,7 @@ static class T
             ("guard", GuardTests.Run),
             ("settings", SettingsTests.Run),
             ("keys", KeyNamesTests.Run),
+            ("schema", SchemaTests.Run),
         })
         {
             if (only != "" && only != name) continue;
