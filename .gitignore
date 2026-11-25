@@ -11,3 +11,5 @@ mac/build/
 .vscode/
 *.user
 *.suo
+# isolated work folders
+.worktrees/
