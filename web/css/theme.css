@@ -29,6 +29,32 @@
   --nav-active: #ECEEF4;
   --shadow-pop: 0 16px 40px rgba(0, 0, 0, .55);
   --backdrop: rgba(4, 5, 8, .66);
+
+  /* Cards and controls (look A's Grind page) */
+  --card-line: #232634;
+  --card-shadow: none;
+  --row-text: #C9CEDC;
+  --field: #1A1D26;
+  --field-line: #2A2E3C;
+  --chip-bg: #1C1F2A;
+  --chip-text: #C9CEDC;
+  --chip-line: #2A2E3C;
+  --switch-off: #2A2E3C;
+  --knob-shadow: none;
+  --accent-strong: #C4B5FD;
+  --accent-line: #3B2A6B;
+  --tile-sub: #B8BED0;
+  --bar: #8B5CF6;
+  --bar-track: #232634;
+  --orange: #F59E0B;
+  --cream: #E7D9B8;
+  --pill-ok-bg: #0F1F19;
+  --pill-ok-line: #1E4D3B;
+  --pill-ok-text: #6EE7B7;
+  --pill-ok-dot: #34D399;
+  --pill-warn-bg: #1E1810;
+  --pill-warn-line: #4A3511;
+  --pill-warn-text: #FCD34D;
 }
 
 /* Light: look C, "Daylight" */
@@ -58,4 +84,30 @@
   --nav-active: #5B21B6;
   --shadow-pop: 0 16px 40px rgba(20, 22, 31, .18);
   --backdrop: rgba(20, 22, 31, .32);
+
+  /* Cards and controls (look C's Grind page: white cards lifted by a soft shadow instead of a border) */
+  --card-line: transparent;
+  --card-shadow: 0 1px 2px rgba(20, 22, 31, .06), 0 8px 24px rgba(20, 22, 31, .05);
+  --row-text: #14161F;
+  --field: #FFFFFF;
+  --field-line: #E4E7EF;
+  --chip-bg: #F1EBFF;
+  --chip-text: #5B21B6;
+  --chip-line: #F1EBFF;
+  --switch-off: #D5D9E3;
+  --knob-shadow: 0 1px 2px rgba(20, 22, 31, .25);
+  --accent-strong: #6D28D9;
+  --accent-line: #DDD6FE;
+  --tile-sub: #5B6275;
+  --bar: #7C3AED;
+  --bar-track: #EEF0F6;
+  --orange: #D97706;
+  --cream: #C8B98F;
+  --pill-ok-bg: #FFFFFF;
+  --pill-ok-line: #E4E7EF;
+  --pill-ok-text: #14161F;
+  --pill-ok-dot: #10B981;
+  --pill-warn-bg: #FFF8EB;
+  --pill-warn-line: #F7D9A6;
+  --pill-warn-text: #B45309;
 }

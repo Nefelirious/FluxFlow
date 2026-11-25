@@ -2,10 +2,13 @@
 
 const UNITS = ['', 'k', 'M', 'B', 'T'];
 
-/** 3 significant digits with k / M / B, trailing zeros dropped: 950, 12.5k, 1.24M, 3.1M. */
+/** 3 significant digits with k / M / B, trailing zeros dropped: 950, 12.5k, 1.24M, 3.1M. No value gives "–", so a
+ *  missing number never looks like a real 0. */
 export function compact(n) {
+  if (n == null) return '–';
   let v = Number(n);
-  if (!Number.isFinite(v) || v === 0) return '0';
+  if (!Number.isFinite(v)) return '–';
+  if (v === 0) return '0';
   const sign = v < 0 ? '-' : '';
   v = Number(Math.abs(v).toPrecision(3));   // round first, so 999,950 becomes 1M and not 1000k
   let unit = 0;

@@ -18,6 +18,11 @@ export const icons = Object.freeze({
   progress: svg('<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'),
   settings: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'),
 
+  // Controls
+  chevron: svg('<path d="M6 9l6 6 6-6"/>'),
+  minus: svg('<path d="M5 12h14"/>', 2.4),
+  plus: svg('<path d="M12 5v14M5 12h14"/>', 2.4),
+
   // Dialog kinds
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
   warn: svg('<path d="M10.3 4.3 2.6 17.6A2 2 0 0 0 4.3 20.6h15.4a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4M12 17h.01"/>'),
