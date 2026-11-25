@@ -1,0 +1,573 @@
+namespace FluxFlow;
+
+/// <summary>
+/// The decision part of auto-walk. It gets what the pictures show (which way the character faces, which map pins are
+/// around, which monster health bars are on screen) and says what to do for the next 80 ms: hold W or not, press the
+/// left/right arrow key for how many milliseconds, jump, and whether the auto-attack may click. It knows nothing about
+/// Windows, so it is tested with a pretend world (see the tests folder).
+///
+/// How it works:
+///  - Turning: the camera is turned with the arrow keys. How many degrees per second they turn is learned at the start
+///    (a short test turn) and kept up to date while walking. To turn by X degrees it holds the key for X / rate seconds,
+///    a little less than needed so it does not overshoot, and looks again next tick (closed loop).
+///  - Route: the player's place on the route map comes from the minimap pins (see RouteMap). It steers towards the next
+///    stop, walks only while roughly facing it, waits at the stop, then goes on. If a few seconds of walking do not
+///    move the player, it is stuck: first it jumps, then backs off, turns and tries a way around.
+///  - Hunting: monster bars on screen give the direction (left/right of the aim line) and distance (lower on the screen
+///    is closer). It turns to put the monster ahead, walks up to it and opens the attack gate when it is close.
+///    A monster behind the player shows low on the screen; it turns around until the monster is in front.
+///    Without monsters in sight it follows the route, or with no route it looks around and wanders.
+/// </summary>
+sealed class WalkBrain
+{
+    public const int TickMs = 80;
+
+    public sealed class Settings
+    {
+        public RouteMap? Map;
+        public bool PingPong;                 // false: loop A B C A B C ...   true: A B C B A B C ...
+        public double DwellSeconds = 3;       // wait this long at every stop
+        public bool Hunt;                     // chase monsters that are seen
+        public bool AttackAtStops = true;     // allow clicking while waiting at a stop
+        public float ReachPx = 4f;            // a stop counts as reached this close (minimap pixels)
+        public float StopBarY = 625f;         // chase until the monster's bar is this low on screen (2560x1440 scale)
+        public float AimX = 1230f;            // the screen x where something straight ahead of the character shows
+        // Smart hunting: expected XP per second for going after this monster now, walking there included (null = not
+        // known). Null here = smart hunting off: go for the nearest monster.
+        public Func<MobFinder.Bar, double?>? Worth;
+    }
+
+    public sealed class Obs
+    {
+        public double Now;                    // seconds
+        public bool HaveHeading;
+        public double Heading;                // degrees, 0 = north, clockwise
+        public IReadOnlyList<PointF> PinOffsets = Array.Empty<PointF>();   // map pins as offsets from the player
+        public IReadOnlyList<MobFinder.Bar>? Bars;                         // null = the screen was not looked at this tick
+    }
+
+    public sealed class Cmd
+    {
+        public bool Forward, Back, Jump, AttackGate;
+        public int TurnMs;                    // + hold RIGHT arrow this many ms, - hold LEFT arrow (never more than TickMs)
+        public string Status = "";
+    }
+
+    // ------------------------------------------------------------------ what the outside can look at
+    public bool Calibrated, CalibrationFailed, Lost;
+    public double TurnRate = 100;             // degrees per second while the RIGHT arrow is held (negative if it turns the other way)
+    public PointF? Pos;
+    public int WaypointIndex;                 // position in the route list of the stop we walk to
+    public int Laps;
+    public int StuckCount;
+    public bool TargetSeen;
+    public MobFinder.Bar? Target => TargetSeen ? target : null;   // the monster picked from what is on screen
+    public MobFinder.Bar? Chasing;            // the monster we went after this step (null = not hunting this step)
+
+    /// <summary>Screen pixels until a monster is in reach (0 = in reach). One behind us still needs turning to.</summary>
+    public float DistToReach(MobFinder.Bar b) => b.TopY > 900 ? 100f : Math.Max(0f, s.StopBarY - 120 - b.TopY);
+    public string Status = "";
+
+    readonly Settings s;
+    readonly Random rng = new();
+
+    // clock
+    double now, lastNow = -1;
+
+    // turn learning
+    double calibH0;
+    int calibTicks, calibPhase, calibAttempts, calibSpan = 4;
+    double lastHeading = double.NaN;
+    int accTurnMs;
+    bool haveHeading;
+    double heading;
+    int lastForwardTicks;
+
+    // position
+    double lastFixTime = double.NaN, speed = 7.0;
+    bool lastForward;
+
+    // route
+    int dir = 1, visited;
+    double dwellUntil = -1;
+    bool routeStarted;
+
+    // stuck
+    readonly List<(double t, PointF p)> trail = new();
+    double fwdSince = -1;
+    readonly Queue<Phase> recovery = new();
+    Phase? curPhase;
+    int phaseLeft;
+    double lastRecovery = -100;
+    int recoveryRound;
+
+    // monsters
+    MobFinder.Bar? target;
+    double targetTime = -100;
+    double chaseSince = -1, chaseBestY = 0, chaseBestYTime;
+    double lastNearTime = -100;
+
+    // wandering
+    int wanderPhase, wanderTicks;
+
+    sealed record Phase(int Ticks, bool Fwd, bool Back, bool Jump, int TurnMsPerTick, string Name);
+
+    public WalkBrain(Settings settings) { s = settings; }
+
+    static double Norm(double d) { d %= 360; return d < 0 ? d + 360 : d; }
+    static double AngDiff(double a, double b) { double d = (a - b) % 360; if (d > 180) d -= 360; if (d <= -180) d += 360; return d; }
+    static double Dist(double dx, double dy) => Math.Sqrt(dx * dx + dy * dy);
+
+    /// <summary>Milliseconds of the RIGHT arrow (negative = LEFT) that turn the heading by <paramref name="deg"/> (positive = clockwise).</summary>
+    int TurnFor(double deg, double gain = 0.85)
+    {
+        if (Math.Abs(TurnRate) < 1) return 0;
+        double ms = deg / TurnRate * 1000 * gain;
+        ms = Math.Clamp(ms, -TickMs, TickMs);
+        return Math.Abs(ms) < 8 ? 0 : (int)Math.Round(ms);
+    }
+
+    public Cmd Step(Obs o)
+    {
+        now = o.Now;
+        double dt = lastNow < 0 ? TickMs / 1000.0 : Math.Max(0.001, now - lastNow);
+        lastNow = now;
+        var cmd = new Cmd();
+        Chasing = null;
+
+        // A long gap means we were not running (the game window was not in front): nothing moved in that time, so forget
+        // what we were doing a moment ago instead of imagining it carried on.
+        if (dt > 0.6)
+        {
+            lastForward = false;
+            lastForwardTicks = 0;
+            accTurnMs = 0;
+            lastHeading = double.NaN;
+            trail.Clear();
+            fwdSince = -1;
+            dt = TickMs / 1000.0;
+        }
+
+        haveHeading = o.HaveHeading;
+        if (haveHeading) heading = Norm(o.Heading);
+
+        // monsters seen (kept for a moment so one missed picture does not drop the target)
+        if (o.Bars != null)
+        {
+            if (o.Bars.Count > 0) { target = PickTarget(o.Bars); targetTime = now; }
+            else if (now - targetTime > 0.8) target = null;
+        }
+        TargetSeen = target != null && now - targetTime <= 0.8;
+
+        if (!haveHeading)
+        {
+            cmd.Status = Status = "Cannot read the arrow on the minimap (window should be 2560x1440 and Shift-Lock on)";
+            Finish(cmd);
+            return cmd;
+        }
+
+        LearnTurn();
+
+        // ---- 1. learn how fast the camera turns (first thing, standing still)
+        if (!Calibrated && !CalibrationFailed)
+        {
+            Calibrate(cmd);
+            Finish(cmd);
+            return cmd;
+        }
+        if (CalibrationFailed)
+        {
+            cmd.Status = Status = "The camera does not turn with the arrow keys (is Shift-Lock on and the game window in front?)";
+            Finish(cmd);
+            return cmd;
+        }
+
+        // ---- 2. where are we on the route map
+        UpdatePosition(o, dt);
+
+        // ---- 3. what to do
+        bool chasing = s.Hunt && TargetSeen && target != null;
+        bool haveRoute = s.Map != null && s.Map.Route.Count > 0;
+
+        if (curPhase == null && recovery.Count > 0)
+        {
+            curPhase = recovery.Dequeue();
+            phaseLeft = curPhase.Ticks;
+        }
+        if (curPhase != null)
+        {
+            DoPhase(cmd, curPhase);
+            cmd.Status = Status = "Stuck: " + curPhase.Name;
+            if (--phaseLeft <= 0) curPhase = null;
+        }
+        else if (chasing)
+        {
+            Chase(cmd);
+        }
+        else if (haveRoute)
+        {
+            chaseSince = -1;
+            FollowRoute(cmd);
+        }
+        else if (s.Hunt)
+        {
+            chaseSince = -1;
+            Wander(cmd);
+        }
+        else
+        {
+            cmd.Status = Status = "Nothing to do: set up a route or turn on Hunt";
+        }
+
+        DetectStuck(cmd);
+        Finish(cmd);
+        return cmd;
+    }
+
+    void Finish(Cmd cmd)
+    {
+        accTurnMs += cmd.TurnMs;
+        lastForward = cmd.Forward;
+        lastForwardTicks = cmd.Forward ? lastForwardTicks + 1 : 0;
+        if (cmd.Status.Length == 0) cmd.Status = Status;
+        Status = cmd.Status;
+    }
+
+    // ------------------------------------------------------------------ turn speed
+    void LearnTurn()
+    {
+        if (double.IsNaN(lastHeading)) { lastHeading = heading; accTurnMs = 0; return; }
+        if (!Calibrated || Math.Abs(accTurnMs) < 60) return;
+        double delta = AngDiff(heading, lastHeading);
+        if (Math.Abs(delta) >= 4)
+        {
+            double obs = delta / accTurnMs * 1000;
+            if (Math.Sign(obs) == Math.Sign(TurnRate) && Math.Abs(obs) > Math.Abs(TurnRate) * 0.4 && Math.Abs(obs) < Math.Abs(TurnRate) * 2.5)
+                TurnRate += (obs - TurnRate) * 0.12;
+        }
+        lastHeading = heading;
+        accTurnMs = 0;
+    }
+
+    void Calibrate(Cmd cmd)
+    {
+        cmd.Status = "Testing how fast the camera turns...";
+        if (calibPhase == 0)
+        {
+            calibH0 = heading;
+            calibPhase = 1;
+            calibTicks = 0;
+        }
+        if (calibPhase == 1)
+        {
+            if (calibTicks < calibSpan)
+            {
+                cmd.TurnMs = TickMs;
+                calibTicks++;
+                return;
+            }
+            calibPhase = 2;   // one quiet tick to let the camera settle
+            return;
+        }
+        // measure
+        double delta = AngDiff(heading, calibH0);
+        double seconds = calibSpan * TickMs / 1000.0;
+        if (Math.Abs(delta) >= 6)
+        {
+            TurnRate = delta / seconds;
+            Calibrated = true;
+            lastHeading = heading;
+            accTurnMs = 0;
+            return;
+        }
+        calibAttempts++;
+        if (calibAttempts >= 3) { CalibrationFailed = true; return; }
+        calibSpan *= 2;
+        calibPhase = 0;
+    }
+
+    // ------------------------------------------------------------------ where are we
+    void UpdatePosition(Obs o, double dt)
+    {
+        RouteMap? map = s.Map;
+        if (map != null && map.Pins.Count > 0 && o.PinOffsets.Count > 0)
+        {
+            RouteMap.Fix? fix = map.Localize(o.PinOffsets, Pos);
+            if (fix != null)
+            {
+                PointF np = fix.Value.Pos;
+                if (Pos.HasValue && lastForward && lastForwardTicks > 2)
+                {
+                    double v = Dist(np.X - Pos.Value.X, np.Y - Pos.Value.Y) / dt;
+                    if (v > 2 && v < 16) speed += (v - speed) * 0.03;
+                }
+                Pos = np;
+                lastFixTime = now;
+                Lost = false;
+                return;
+            }
+        }
+        // no fix: carry on from the last place by dead reckoning
+        if (Pos.HasValue && lastForward)
+        {
+            double h = heading * Math.PI / 180;
+            Pos = new PointF((float)(Pos.Value.X + Math.Sin(h) * speed * dt), (float)(Pos.Value.Y - Math.Cos(h) * speed * dt));
+        }
+        double sinceFix = double.IsNaN(lastFixTime) ? (routeStarted ? 1e9 : 0) : now - lastFixTime;
+        if (double.IsNaN(lastFixTime) && s.Map != null && s.Map.Route.Count > 0)
+        {
+            if (startedAt < 0) startedAt = now;
+            sinceFix = now - startedAt;
+        }
+        if (s.Map != null && s.Map.Route.Count > 0 && sinceFix > 12) Lost = true;
+    }
+    double startedAt = -1;
+
+    // ------------------------------------------------------------------ the route
+    void FollowRoute(Cmd cmd)
+    {
+        RouteMap map = s.Map!;
+        if (Lost || !Pos.HasValue)
+        {
+            cmd.Status = Status = Lost ? "Lost: no route marker seen for a while. Stopped." : "Looking for the route markers...";
+            return;
+        }
+        PointF pos = Pos.Value;
+
+        if (!routeStarted)
+        {
+            routeStarted = true;
+            double best = double.MaxValue;
+            for (int i = 0; i < map.Route.Count; i++)
+            {
+                PointF p = map.Pins[map.Route[i]];
+                double d = Dist(p.X - pos.X, p.Y - pos.Y);
+                if (d < best) { best = d; WaypointIndex = i; }
+            }
+        }
+        WaypointIndex = Math.Clamp(WaypointIndex, 0, map.Route.Count - 1);
+        PointF target = map.Pins[map.Route[WaypointIndex]];
+        double dx = target.X - pos.X, dy = target.Y - pos.Y;
+        double dist = Dist(dx, dy);
+
+        if (dwellUntil >= 0)
+        {
+            cmd.AttackGate = s.AttackAtStops;
+            cmd.Status = Status = $"Waiting at stop {WaypointIndex + 1} of {map.Route.Count}";
+            if (now >= dwellUntil)
+            {
+                dwellUntil = -1;
+                visited++;
+                Laps = visited / map.Route.Count;
+                Advance(map.Route.Count);
+            }
+            return;
+        }
+
+        if (dist <= s.ReachPx)
+        {
+            dwellUntil = now + Math.Max(0.1, s.DwellSeconds);
+            cmd.AttackGate = s.AttackAtStops;
+            cmd.Status = Status = $"Reached stop {WaypointIndex + 1} of {map.Route.Count}";
+            return;
+        }
+
+        double desired = Norm(Math.Atan2(dx, -dy) * 180 / Math.PI);
+        SteerTo(cmd, desired, 30);
+        cmd.Status = Status = $"Walking to stop {WaypointIndex + 1} of {map.Route.Count} ({dist:0} px away)";
+    }
+
+    void Advance(int count)
+    {
+        if (count <= 1) return;
+        if (s.PingPong)
+        {
+            int next = WaypointIndex + dir;
+            if (next < 0 || next >= count) { dir = -dir; next = WaypointIndex + dir; }
+            WaypointIndex = next;
+        }
+        else WaypointIndex = (WaypointIndex + 1) % count;
+    }
+
+    /// <summary>Turn towards a compass direction and walk if roughly facing it.</summary>
+    void SteerTo(Cmd cmd, double desired, double walkWithin)
+    {
+        double err = AngDiff(desired, heading);
+        cmd.TurnMs = Math.Abs(err) > 3 ? TurnFor(err) : 0;
+        cmd.Forward = Math.Abs(err) <= walkWithin;
+    }
+
+    // ------------------------------------------------------------------ monsters
+    MobFinder.Bar PickTarget(IReadOnlyList<MobFinder.Bar> bars)
+    {
+        // Real bars are never this high on screen; ignore anything above it.
+        var cands = bars.Where(b => b.TopY >= 150).ToList();
+        if (cands.Count == 0) cands = bars.ToList();
+
+        // closest one in front (lowest on screen, but not "below the player"), else the one behind
+        MobFinder.Bar? best = null;
+        foreach (var b in cands)
+            if (b.TopY <= 900 && (best == null || b.TopY > best.Value.TopY)) best = b;
+        MobFinder.Bar fresh = best ?? cands.OrderByDescending(b => b.TopY).First();
+
+        // Smart hunting: the monster with the best expected XP per second (the walk there is counted in, see MobBook).
+        // While nothing is known it is the nearest one, as without smart hunting.
+        double? bestKnown = null;
+        Func<MobFinder.Bar, double>? score = null;
+        if (s.Worth != null)
+        {
+            foreach (var b in cands)
+                if (s.Worth(b) is double r && (bestKnown == null || r > bestKnown)) bestKnown = r;
+            if (bestKnown != null)
+            {
+                double unknown = bestKnown.Value;
+                score = b => s.Worth(b) ?? unknown;
+                MobFinder.Bar? top = null;
+                double topScore = double.MinValue;
+                foreach (var b in cands)
+                {
+                    if (b.TopY > 900) continue;
+                    double sc = score(b);
+                    if (sc > topScore + 1e-9 || (Math.Abs(sc - topScore) <= 1e-9 && top != null && b.TopY > top.Value.TopY)) { topScore = sc; top = b; }
+                }
+                if (top != null) fresh = top.Value;
+            }
+        }
+
+        // Keep the monster we were after, unless another one is a lot closer (stops flipping between two similar ones).
+        // With smart hunting: keep it while fighting it, or unless another one is clearly (25%) better.
+        if (target.HasValue && now - targetTime < 0.8)
+        {
+            MobFinder.Bar old = target.Value;
+            MobFinder.Bar? same = null;
+            double bestD = double.MaxValue;
+            foreach (var b in cands)
+            {
+                double dx = Math.Abs(b.CenterX - old.CenterX), dy = Math.Abs(b.TopY - old.TopY);
+                if (dx > 260 || dy > 160) continue;
+                if (dx + dy < bestD) { bestD = dx + dy; same = b; }
+            }
+            if (same.HasValue)
+            {
+                if (score == null)
+                {
+                    if (fresh.TopY < same.Value.TopY + 70) return same.Value;
+                }
+                else if (same.Value.TopY >= s.StopBarY - 120 || score(same.Value) * 1.25 >= score(fresh))
+                {
+                    return same.Value;
+                }
+            }
+        }
+        return fresh;
+    }
+
+    void Chase(Cmd cmd)
+    {
+        MobFinder.Bar t = target!.Value;
+        Chasing = t;
+        const double focal = 1028;
+        bool behind = t.TopY > 900;
+        double dx = t.CenterX - s.AimX;
+        double yaw = Math.Atan(dx / focal) * 180 / Math.PI;     // + = the monster is to the right of straight ahead
+
+        if (behind)
+        {
+            // turn on the spot until it shows in front of us
+            cmd.TurnMs = TurnFor(dx >= 0 ? 90 : -90, 1.0);
+            cmd.Status = Status = "Monster behind me: turning around";
+            chaseSince = -1;
+            return;
+        }
+
+        cmd.TurnMs = Math.Abs(yaw) > 2.5 ? TurnFor(yaw) : 0;
+        bool close = t.TopY >= s.StopBarY;
+        cmd.Forward = !close && Math.Abs(yaw) < 25;
+        bool near = t.TopY >= s.StopBarY - 120 && Math.Abs(yaw) < 25;
+        if (near) lastNearTime = now;
+        cmd.AttackGate = near || now - lastNearTime < 0.6;
+        cmd.Status = Status = close ? "Fighting" : "Chasing a monster";
+
+        // chasing without getting closer = stuck on something
+        if (cmd.Forward)
+        {
+            if (chaseSince < 0 || t.TopY > chaseBestY + 8) { chaseSince = chaseSince < 0 ? now : chaseSince; chaseBestY = Math.Max(chaseBestY, t.TopY); chaseBestYTime = now; }
+            if (chaseSince >= 0 && now - chaseBestYTime > 4.5) { chaseBestYTime = now; StartRecovery(); }
+        }
+        else { chaseSince = -1; chaseBestY = 0; }
+    }
+
+    void Wander(Cmd cmd)
+    {
+        // look all the way round; if nothing, walk a bit, look again
+        if (wanderPhase == 0)
+        {
+            cmd.TurnMs = TurnFor(Math.Sign(TurnRate) * 180, 1.0);
+            cmd.Status = Status = "Looking for monsters";
+            double perTick = Math.Abs(TurnRate) * TickMs / 1000.0;
+            if (++wanderTicks * Math.Max(perTick, 1) >= 380) { wanderPhase = 1; wanderTicks = 0; }
+        }
+        else
+        {
+            cmd.Forward = true;
+            cmd.Status = Status = "No monster in sight: walking on";
+            if (++wanderTicks * TickMs >= 3500) { wanderPhase = 0; wanderTicks = 0; }
+        }
+    }
+
+    // ------------------------------------------------------------------ stuck
+    void DetectStuck(Cmd cmd)
+    {
+        bool walkingStraight = cmd.Forward && recovery.Count == 0 && curPhase == null && dwellUntil < 0 && Pos.HasValue && !Lost && !TargetSeen;
+        if (!walkingStraight) { fwdSince = -1; trail.Clear(); return; }
+        if (fwdSince < 0) { fwdSince = now; trail.Clear(); }
+        trail.Add((now, Pos!.Value));
+        while (trail.Count > 0 && now - trail[0].t > 3.2) trail.RemoveAt(0);
+        if (now - fwdSince >= 3.2 && trail.Count > 10)
+        {
+            PointF a = trail[0].p, b = trail[^1].p;
+            if (Dist(b.X - a.X, b.Y - a.Y) < 3.0)
+            {
+                trail.Clear();
+                fwdSince = -1;
+                StartRecovery();
+            }
+        }
+    }
+
+    void StartRecovery()
+    {
+        StuckCount++;
+        recoveryRound = now - lastRecovery < 15 ? recoveryRound + 1 : 0;
+        lastRecovery = now;
+        recovery.Clear();
+        curPhase = null;
+        int side = recoveryRound % 2 == 0 ? 1 : -1;
+        double perTick = Math.Max(1, Math.Abs(TurnRate) * TickMs / 1000.0);
+        int turnTicks(double deg) => (int)Math.Ceiling(deg / perTick);
+        int dirKey = Math.Sign(TurnRate) == 0 ? 1 : Math.Sign(TurnRate);
+
+        if (recoveryRound == 0)
+        {
+            recovery.Enqueue(new Phase(2, true, false, true, 0, "jumping"));
+            recovery.Enqueue(new Phase(6, true, false, false, 0, "jumping over it"));
+            recovery.Enqueue(new Phase(2, true, false, true, 0, "jumping"));
+            recovery.Enqueue(new Phase(6, true, false, false, 0, "jumping over it"));
+        }
+        else
+        {
+            double turn = recoveryRound >= 2 ? 120 : 90;
+            recovery.Enqueue(new Phase(9, false, true, false, 0, "backing up"));
+            recovery.Enqueue(new Phase(turnTicks(turn), false, false, false, side * dirKey * TickMs, "turning away"));
+            recovery.Enqueue(new Phase(Math.Min(60, 22 + recoveryRound * 6), true, false, false, 0, "walking around"));
+        }
+    }
+
+    void DoPhase(Cmd cmd, Phase p)
+    {
+        cmd.Forward = p.Fwd;
+        cmd.Back = p.Back;
+        cmd.Jump = p.Jump;
+        cmd.TurnMs = p.TurnMsPerTick;
+    }
+}

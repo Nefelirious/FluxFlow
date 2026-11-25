@@ -1,0 +1,182 @@
+using FluxFlow;
+
+namespace FluxFlow.Tests;
+
+static class T
+{
+    public static int Pass, Fail;
+    public static void Check(bool ok, string name, string detail = "")
+    {
+        if (ok) { Pass++; Console.WriteLine("  ok    " + name); }
+        else { Fail++; Console.WriteLine("  FAIL  " + name + (detail.Length > 0 ? "   -> " + detail : "")); }
+    }
+    public static void Near(double got, double want, double tol, string name) =>
+        Check(Math.Abs(got - want) <= tol, name, $"got {got:0.##}, want {want:0.##} +-{tol}");
+    public static double Hyp(double a, double b) => Math.Sqrt(a * a + b * b);
+    public static double AngDiff(double a, double b) { double d = (a - b) % 360; if (d > 180) d -= 360; if (d < -180) d += 360; return d; }
+
+    /// <summary>Loads a test picture (tests/data/NAME.raw.gz: width, height, then B G R A pixels).</summary>
+    public static PixFrame Load(string name)
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "data", name + ".raw.gz");
+        using var gz = new System.IO.Compression.GZipStream(File.OpenRead(path), System.IO.Compression.CompressionMode.Decompress);
+        using var mem = new MemoryStream();
+        gz.CopyTo(mem);
+        byte[] raw = mem.ToArray();
+        int w = BitConverter.ToInt32(raw, 0), h = BitConverter.ToInt32(raw, 4);
+        return new PixFrame(w, h, raw.AsSpan(8).ToArray());
+    }
+
+    static int Main(string[] args)
+    {
+        string only = args.Length > 0 ? args[0] : "";
+        foreach (var (name, fn) in new (string, Action)[] {
+            ("minimap", MinimapTests),
+            ("mobs", MobTests),
+            ("scaled", ScaledTests),
+            ("route", RouteTests.Run),
+            ("brain", BrainTests.Run),
+            ("xp", XpTests.Run),
+            ("routes", RouteStoreTests.Run),
+            ("report", ReportTests.Run),
+            ("rejoin", RejoinTests.Run),
+            ("presence", PresenceTests.Run),
+            ("update", UpdateTests.Run),
+            ("smart", MobBookTests.Run),
+            ("guard", GuardTests.Run),
+        })
+        {
+            if (only != "" && only != name) continue;
+            Console.WriteLine("[" + name + "]");
+            try { fn(); } catch (Exception e) { Fail++; Console.WriteLine("  FAIL  exception: " + e.GetType().Name + ": " + e.Message + "\n" + e.StackTrace); }
+        }
+        Console.WriteLine($"\n{Pass} passed, {Fail} failed");
+        return Fail == 0 ? 0 : 1;
+    }
+
+    // ------------------------------------------------------------------------------------------------ minimap
+    static void MinimapTests()
+    {
+        Rectangle r = MinimapReader.ClientRoi(new Size(2560, 1440));
+        Check(r == new Rectangle(2245, 30, 286, 286), "ROI for 2560x1440 is where the minimap sits", r.ToString());
+        Check(MinimapReader.ClientRoi(new Size(1280, 720)) == new Rectangle(1123, 15, 143, 143), "ROI scales with the window height and stays on the right edge");
+
+        // s4 / s6: real in-game pictures (2560x1440). Pins measured by hand: red dot centres inside the ROI.
+        var s4 = Load("s4").Crop(2245, 30, 286, 286);
+        var st = MinimapReader.Read(s4);
+        Check(st != null, "s4: minimap is read");
+        if (st != null)
+        {
+            Check(st.Pins.Count == 4, "s4: finds exactly the 4 marker pins (not the corner gems, Warden's Gate or the arrow)", "found " + st.Pins.Count);
+            var want = new[] { new PointF(144.5f, 58.3f), new PointF(258.0f, 78.2f), new PointF(131.5f, 135.3f), new PointF(239.5f, 146.8f) };
+            foreach (var w in want)
+            {
+                // pins are reported as the tip of the pin (a little below the red dot)
+                bool found = st.Pins.Any(p => Math.Abs(p.X - w.X) <= 1.0 && Math.Abs(p.Y - (w.Y + MinimapReader.PinTipDy)) <= 1.0);
+                Check(found, $"s4: pin near dot ({w.X},{w.Y}) found");
+            }
+            Near(T.AngDiff(st.HeadingDeg, 229), 0, 12, "s4: heading about 229 deg (arrow points down-left)");
+        }
+
+        var s6 = Load("s6").Crop(2245, 30, 286, 286);
+        var st6 = MinimapReader.Read(s6);
+        Check(st6 != null, "s6: minimap is read");
+        if (st6 != null)
+        {
+            Check(st6.Pins.Count == 4, "s6: finds exactly the 4 marker pins", "found " + st6.Pins.Count);
+            Near(T.AngDiff(st6.HeadingDeg, 258), 0, 12, "s6: heading about 258 deg");
+            // same markers, player moved: the pin pattern must be the same shape as in s4 (north-up map)
+            if (st != null && st.Pins.Count == 4 && st6.Pins.Count == 4)
+            {
+                var a = st.Pins.OrderBy(p => p.X).ThenBy(p => p.Y).ToList();
+                var b = st6.Pins.OrderBy(p => p.X).ThenBy(p => p.Y).ToList();
+                // distances between pin 0 and the others should match to a pixel or two
+                double worst = 0;
+                var sa = st.Pins.Select(p => new PointF(p.X - st.Pins[0].X, p.Y - st.Pins[0].Y)).ToList();
+                // match by pairwise distance sets
+                var da = new List<double>(); var db = new List<double>();
+                for (int i = 0; i < 4; i++) for (int j = i + 1; j < 4; j++)
+                {
+                    da.Add(Hyp(st.Pins[i].X - st.Pins[j].X, st.Pins[i].Y - st.Pins[j].Y));
+                    db.Add(Hyp(st6.Pins[i].X - st6.Pins[j].X, st6.Pins[i].Y - st6.Pins[j].Y));
+                }
+                da.Sort(); db.Sort();
+                for (int i = 0; i < da.Count; i++) worst = Math.Max(worst, Math.Abs(da[i] - db[i]));
+                Check(worst < 2.0, "s4 and s6 show the same pin pattern (map is north-up)", "worst pair distance difference " + worst.ToString("0.0"));
+            }
+        }
+
+        // m1 / m2: crops made by hand of the minimap with the arrow up (m1) and left (m2); the player is at the
+        // arrow pivot, which is 3.9 px ahead of the arrow's red centre, so use that as "centre".
+        var m1 = Load("m1");
+        var s1 = MinimapReader.Read(m1, new PointF(145.9f, 148.6f));
+        Check(s1 != null && Math.Abs(T.AngDiff(s1.HeadingDeg, 0)) <= 12, "m1: arrow up reads about 0 deg", s1 == null ? "null" : s1.HeadingDeg.ToString("0.0"));
+        Check(s1 != null && s1.Pins.Count == 4, "m1: finds the 4 marker pins", s1 == null ? "null" : s1.Pins.Count.ToString());
+        var m2 = Load("m2");
+        var s2 = MinimapReader.Read(m2, new PointF(146.6f, 144.5f));
+        Check(s2 != null && Math.Abs(T.AngDiff(s2.HeadingDeg, 270)) <= 12, "m2: arrow left reads about 270 deg", s2 == null ? "null" : s2.HeadingDeg.ToString("0.0"));
+
+        // nothing to read
+        Check(MinimapReader.Read(new PixFrame(286, 286)) == null, "blank picture gives no reading");
+    }
+
+    // ------------------------------------------------------------------------------------------------ other window sizes
+    // INFORMATION ONLY (not pass/fail): the readers are measured for 2560x1440. This shows what happens with the same picture
+    // shrunk by a plain resize (the game's own rendering at that size would differ). Other sizes are not verified.
+    static void ScaledTests()
+    {
+        foreach (var (name, size) in new[] { ("s4_1080", new Size(1920, 1080)), ("s4_720", new Size(1280, 720)) })
+        {
+            var shot = Load("s4").Resize(size.Width, size.Height);
+            var client = new Size(shot.W, shot.H);
+            Rectangle roi = MinimapReader.ClientRoi(client);
+            var mm = shot.Crop(roi.X, roi.Y, roi.Width, roi.Height).Resize(286, 286);
+            var st = MinimapReader.Read(mm);
+            bool mapOk = st != null && st.Pins.Count == 4 && Math.Abs(AngDiff(st.HeadingDeg, 229)) <= 20;
+            Console.WriteLine($"  info  {name}: minimap {(mapOk ? "reads" : "is NOT read")} after a plain resize ({(st == null ? "arrow not found" : $"pins {st.Pins.Count} heading {st.HeadingDeg:0}")})");
+
+            double s = shot.H / 1440.0;
+            int y0 = (int)Math.Round(120 * s), h = (int)Math.Round(1160 * s);
+            var band = shot.Crop(0, y0, shot.W, Math.Min(h, shot.H - y0)).Resize(2560, 1160);
+            var bars = MobFinder.Find(band);
+            Console.WriteLine($"  info  {name}: {bars.Count} of 4 monster bars found after a plain resize");
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ mobs
+    static void MobTests()
+    {
+        var s4 = MobFinder.Find(Load("s4"));
+        Check(s4.Count == 4, "s4: finds the 4 mob health bars", "found " + s4.Count + ": " + string.Join(" ", s4.Select(b => $"({b.CenterX:0},{b.TopY:0})")));
+        var want = new[] { (806.5f, 473f), (1342.5f, 550f), (1915.5f, 600f), (1366.5f, 635f) };
+        foreach (var (x, y) in want)
+            Check(s4.Any(b => Math.Abs(b.CenterX - x) <= 6 && Math.Abs(b.TopY - y) <= 2), $"s4: bar at ({x},{y}) found");
+        Check(s4.All(b => b.Hp >= 0.9f), "s4: all bars are full HP", string.Join(",", s4.Select(b => b.Hp.ToString("0.00"))));
+
+        var s6 = MobFinder.Find(Load("s6"));
+        Check(s6.Count == 1 && Math.Abs(s6[0].CenterX - 1209) <= 40 && Math.Abs(s6[0].TopY - 1188) <= 3, "s6: finds the one bar below the player", string.Join(" ", s6.Select(b => $"({b.CenterX:0},{b.TopY:0})")));
+
+        Check(MobFinder.Find(new PixFrame(2560, 1440)).Count == 0, "blank picture has no bars");
+
+        // The name label above each bar tells monster types apart: its width and its colour.
+        foreach (var (x, y, w, warm, name) in new[] { (1342.5f, 550f, 57, false, "Imp"), (1915.5f, 600f, 57, false, "Imp"),
+                                                     (1366.5f, 635f, 57, false, "Imp"), (806.5f, 473f, 106, true, "Demon Brute") })
+        {
+            var bar = s4.FirstOrDefault(b => Math.Abs(b.CenterX - x) <= 6 && Math.Abs(b.TopY - y) <= 2);
+            Check(Math.Abs(bar.LabelWidth - w) <= 3 && bar.LabelWarm == warm,
+                $"s4: {name} label is about {w} px and {(warm ? "orange" : "cream")}", $"{bar.LabelWidth} px, warm {bar.LabelWarm}");
+        }
+        Check(s6.Count == 1 && Math.Abs(s6[0].LabelWidth - 58) <= 3 && !s6[0].LabelWarm, "s6: Imp label measured too",
+            s6.Count == 1 ? $"{s6[0].LabelWidth} px" : "");
+
+        // speed (information; the real thing runs on a slower or faster PC)
+        var band = Load("s4").Crop(0, 120, 2560, 1160);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < 5; i++) MobFinder.Find(band);
+        Console.WriteLine($"  info  finding monster bars in a 2560x1160 picture: {sw.Elapsed.TotalMilliseconds / 5:0} ms each");
+        var mm = Load("s4").Crop(2245, 30, 286, 286);
+        sw.Restart();
+        for (int i = 0; i < 20; i++) MinimapReader.Read(mm);
+        Console.WriteLine($"  info  reading the minimap: {sw.Elapsed.TotalMilliseconds / 20:0.0} ms each");
+    }
+}

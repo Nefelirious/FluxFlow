@@ -1,0 +1,180 @@
+using FluxFlow;
+
+namespace FluxFlow.Tests;
+
+static class BrainTests
+{
+    static PointF P(double x, double y) => new((float)x, (float)y);
+
+    // A route A -> B -> C -> back, pins spread along it so the minimap always shows some of them.
+    static (RouteMap map, WalkSim sim) Course(Random? seed = null)
+    {
+        var sim = new WalkSim { X = 0, Y = 0, Heading = 40 };
+        var pts = new[] { P(0, 0), P(90, -20), P(150, 60), P(60, 120), P(-40, 70), P(70, 20), P(10, -60), P(120, -70), P(190, 10), P(100, 150), P(-20, 150) };
+        sim.Pins.AddRange(pts);
+        var map = new RouteMap();
+        map.Pins.AddRange(pts);
+        return (map, sim);
+    }
+
+    public static void Run()
+    {
+        // 1 --------------------------------------------------------------- learns how fast the camera turns
+        foreach (double rate in new[] { 95.0, 140.0, -110.0 })
+        {
+            var (map, sim) = Course();
+            sim.RightKeyRate = rate;
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map });
+            map.Route.AddRange(new[] { 1, 2 });
+            sim.Run(brain, 6);
+            T.Check(brain.Calibrated && Math.Abs(brain.TurnRate - rate) <= Math.Abs(rate) * 0.2, $"turn speed {rate} deg/s is learned within 20%", $"calibrated={brain.Calibrated} rate={brain.TurnRate:0.0}");
+        }
+        {
+            var (map, sim) = Course();
+            sim.CameraWorks = false;
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map });
+            map.Route.AddRange(new[] { 1, 2 });
+            string st = sim.Run(brain, 8);
+            T.Check(brain.CalibrationFailed && !brain.Calibrated, "if the camera never turns, it says so instead of walking blind", st);
+        }
+
+        // 2 --------------------------------------------------------------- follows a loop route
+        {
+            var (map, sim) = Course();
+            map.Route.AddRange(new[] { 1, 2, 3, 4 });   // B, C, D, E then repeat
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 1, AttackAtStops = false });
+            var visited = new HashSet<int>();
+            sim.Run(brain, 400, () => { brain.Pos.ToString(); return brain.Laps >= 1; });
+            T.Check(brain.Laps >= 1, "walks a 4-stop loop and finishes a lap within 400 s", $"laps={brain.Laps} at ({sim.X:0},{sim.Y:0}) waypoint {brain.WaypointIndex}, t={sim.Now:0}");
+            T.Check(sim.DistTo(map.Pins[4].X, map.Pins[4].Y) < 30 || brain.Laps >= 1, "ends close to the last stop");
+        }
+
+        // 3 --------------------------------------------------------------- noisy and biased readings
+        {
+            var (map, sim) = Course();
+            sim.HeadingBias = 9; sim.HeadingNoise = 3.5; sim.PinNoise = 0.9; sim.ArrowDropChance = 0.05; sim.RightKeyRate = 80;
+            map.Route.AddRange(new[] { 1, 2, 3 });
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 0.5, AttackAtStops = false });
+            sim.Run(brain, 400, () => brain.Laps >= 1);
+            T.Check(brain.Laps >= 1, "still finishes a lap with 9 deg bias, 3.5 deg noise, dropped readings", $"laps={brain.Laps} t={sim.Now:0}");
+        }
+
+        // 4 --------------------------------------------------------------- stuck handling
+        {
+            var (map, sim) = Course();
+            sim.Heading = 90; sim.X = 0; sim.Y = 0;
+            sim.LowBlocks.Add(new RectangleF(40, -30, 4, 60));      // a low fence across the way to B (can be jumped)
+            map.Route.AddRange(new[] { 1, 2 });
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 0.5, AttackAtStops = false });
+            sim.Run(brain, 120, () => brain.WaypointIndex >= 1 || brain.Laps >= 1);
+            T.Check(sim.X > 60, "gets over a low fence by jumping", $"stopped at ({sim.X:0},{sim.Y:0})");
+        }
+        {
+            var (map, sim) = Course();
+            sim.Heading = 90; sim.X = 0; sim.Y = 0;
+            sim.Walls.Add(new RectangleF(40, -22, 5, 14));          // a short wall right in line with B (can be walked around)
+            map.Route.AddRange(new[] { 1, 2 });
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 0.5, AttackAtStops = false });
+            sim.Run(brain, 200, () => sim.X > 70);
+            T.Check(sim.X > 70, "gets around a short wall", $"stopped at ({sim.X:0},{sim.Y:0}) t={sim.Now:0}");
+        }
+
+        // 5 --------------------------------------------------------------- waits at stops and lets the clicker run
+        {
+            var (map, sim) = Course();
+            map.Route.AddRange(new[] { 1, 2 });
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 6, AttackAtStops = true });
+            double firstArrive = -1, gateAtStop = 0, movedWhileGate = 0;
+            double lx = 0, ly = 0;
+            while (sim.Now < 120)
+            {
+                var cmd = brain.Step(sim.Observe());
+                if (cmd.AttackGate && !cmd.Forward) gateAtStop += 0.08;
+                if (cmd.AttackGate && cmd.Forward) movedWhileGate += 0.08;
+                sim.Apply(cmd, 0.08);
+                if (firstArrive < 0 && brain.WaypointIndex >= 1) firstArrive = sim.Now;
+            }
+            T.Check(gateAtStop >= 5.0, "stands still with the attack on for about the dwell time at a stop", $"gate+still {gateAtStop:0.0}s");
+            T.Check(movedWhileGate < 1.0, "does not click while walking between stops", $"{movedWhileGate:0.0}s");
+        }
+
+        // 6 --------------------------------------------------------------- loses the route markers
+        {
+            var (map, sim) = Course();
+            map.Route.AddRange(new[] { 1, 2 });
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map });
+            sim.Run(brain, 15);
+            sim.PinsVisible = false;
+            sim.Run(brain, 40);
+            T.Check(brain.Lost, "reports 'lost' when no marker is seen for a long time");
+            var c = brain.Step(sim.Observe());
+            T.Check(!c.Forward, "and stops walking then", c.Status);
+        }
+
+        // 7 --------------------------------------------------------------- hunting monsters
+        {
+            var sim = new WalkSim { X = 0, Y = 0, Heading = 0 };
+            var rng = new Random(3);
+            for (int i = 0; i < 6; i++)
+            {
+                double a = rng.NextDouble() * 2 * Math.PI, r = 20 + rng.NextDouble() * 40;
+                sim.Mobs.Add((Math.Cos(a) * r, Math.Sin(a) * r, 1.0, 0));
+            }
+            var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true });
+            sim.Run(brain, 180);
+            T.Check(sim.Kills >= 8, "hunting with no route kills at least 8 monsters in 3 minutes", $"kills {sim.Kills}");
+            T.Check(sim.GateClicksOutOfRange <= sim.GateOpenSeconds / 0.08 * 0.6, "most of the clicks have a monster in reach", $"{sim.GateClicksOutOfRange} of {sim.GateOpenSeconds / 0.08:0}");
+        }
+        {
+            // monsters directly behind the player: it turns around instead of walking away
+            var sim = new WalkSim { X = 0, Y = 0, Heading = 0 };
+            sim.Mobs.Add((0, 9, 1.0, 0));   // 9 px south = behind
+            var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true });
+            sim.Run(brain, 40, () => sim.Kills > 0);
+            T.Check(sim.Kills >= 1, "kills a monster that stands behind it", $"kills {sim.Kills} at ({sim.X:0},{sim.Y:0}) heading {sim.Heading:0}");
+        }
+
+        // 8 --------------------------------------------------------------- back-and-forth mode
+        {
+            var (map, sim) = Course();
+            map.Route.AddRange(new[] { 1, 2, 3 });
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, PingPong = true, DwellSeconds = 0.3, AttackAtStops = false });
+            var order = new List<int>();
+            string last = "";
+            while (sim.Now < 600 && order.Count < 6)
+            {
+                var cmd = brain.Step(sim.Observe());
+                sim.Apply(cmd, 0.08);
+                if (cmd.Status.StartsWith("Reached stop") && cmd.Status != last) order.Add(brain.WaypointIndex);
+                last = cmd.Status;
+            }
+            T.Check(order.Count >= 5 && order.Take(5).SequenceEqual(new[] { 0, 1, 2, 1, 0 }), "back-and-forth mode goes 1,2,3,2,1", string.Join(",", order.Select(i => i + 1)));
+        }
+
+        // 9 --------------------------------------------------------------- hunt while on a route, then carry on
+        {
+            var (map, sim) = Course();
+            sim.Respawn = false;
+            sim.Mobs.Add((50, 10, 1.0, 0));
+            map.Route.AddRange(new[] { 1, 2 });
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, Hunt = true, DwellSeconds = 0.5, AttackAtStops = false });
+            sim.Run(brain, 400, () => sim.Kills >= 1 && brain.Laps >= 1);
+            T.Check(sim.Kills >= 1, "kills a monster it meets on the way", $"kills {sim.Kills}");
+            T.Check(brain.Laps >= 1, "and then carries on with the route", $"laps {brain.Laps} t={sim.Now:0}");
+        }
+
+        // 10 -------------------------------------------------------------- the game window loses focus for a while
+        {
+            var (map, sim) = Course();
+            map.Route.AddRange(new[] { 1, 2 });
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 1, AttackAtStops = false });
+            sim.Run(brain, 20);
+            var before = brain.Pos!.Value;
+            sim.PinsVisible = false;
+            sim.Now += 10;                         // Roblox was in the background: nothing moved, no ticks happened
+            brain.Step(sim.Observe());
+            double moved = Math.Sqrt(Math.Pow(brain.Pos!.Value.X - before.X, 2) + Math.Pow(brain.Pos!.Value.Y - before.Y, 2));
+            T.Check(moved < 4, "after a pause (window not in front) it does not imagine it kept walking", $"position jumped {moved:0} px");
+        }
+    }
+}

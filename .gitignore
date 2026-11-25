@@ -1,0 +1,13 @@
+# build output
+bin/
+obj/
+publish/
+*.zip
+tests/bin/
+tests/obj/
+mac/build/
+# editors
+.vs/
+.vscode/
+*.user
+*.suo

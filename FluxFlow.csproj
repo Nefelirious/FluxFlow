@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>FluxFlow</AssemblyName>
+    <RootNamespace>FluxFlow</RootNamespace>
+    <Product>FluxFlow</Product>
+    <Version>1.5.0</Version>
+    <Company>Nefeli</Company>
+    <Authors>Nefeli</Authors>
+    <Copyright>Made by Nefeli</Copyright>
+    <ApplicationIcon>FluxFlow.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The logic tests and the Mac version are separate projects in their own folders -->
+    <Compile Remove="tests/**" />
+    <None Remove="tests/**;mac/**" />
+    <!-- The icon, embedded so the app's windows can show it too -->
+    <EmbeddedResource Include="FluxFlow.ico" LogicalName="FluxFlow.ico" />
+    <!-- Embedded browser used only for the "Add account" login window -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
+    <!-- Windows DPAPI: encrypts saved logins so only your Windows user can read them -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+
+</Project>
