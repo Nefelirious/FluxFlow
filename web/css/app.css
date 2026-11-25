@@ -1,0 +1,200 @@
+/* FluxFlow's window: fonts, the sidebar, page headers, toasts and dialogs. Colours come from theme.css. */
+
+@font-face {
+  font-family: 'Inter';
+  src: url('../fonts/InterVariable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('../fonts/JetBrainsMono-Medium.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('../fonts/JetBrainsMono-SemiBold.woff2') format('woff2');
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+
+:root {
+  --side-w: 220px;
+  --font: Inter, 'Segoe UI', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', Consolas, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html {
+  color-scheme: var(--scheme);
+  background: var(--bg);
+  color: var(--text);
+  font: 400 14px/1.45 var(--font);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+body { margin: 0; }
+h1, h2, p { margin: 0; }
+a { color: var(--accent-text); }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+
+/* --- Layout: the sidebar stays put while the page scrolls --- */
+.app { display: flex; min-height: 100vh; }
+.side {
+  flex: none;
+  width: var(--side-w);
+  background: var(--side);
+  border-right: 1px solid var(--side-line);
+  user-select: none;
+}
+.side-in {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 24px 14px;
+}
+.main {
+  flex: 1;
+  min-width: 0;
+  padding: 32px clamp(28px, 4vw, 40px) 48px;
+}
+
+/* --- Sidebar --- */
+.logo { display: flex; align-items: center; gap: 10px; padding: 4px 10px 22px; }
+.logo-mark {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--logo-bg);
+  color: var(--logo-fg);
+}
+.logo-name { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
+
+.nav { display: flex; flex-direction: column; gap: 4px; }
+.nav a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: var(--nav-text);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+  text-decoration: none;
+}
+.nav a:hover { background: var(--hover); color: var(--text); }
+.nav a[aria-current="page"] { background: var(--accent-soft); color: var(--nav-active); }
+.nav a[aria-current="page"] svg { color: var(--accent-text); }
+.nav svg { flex: none; }
+.nav .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav .badge {
+  min-width: 22px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--inset);
+  color: var(--muted);
+  font: 600 11px/14px var(--mono);
+  text-align: center;
+}
+.nav .dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--good); }
+
+.side-foot { margin-top: auto; padding: 14px 12px 0; color: var(--faint); font-size: 12px; line-height: 1.6; }
+
+/* --- Pages --- */
+.page { display: flex; flex-direction: column; gap: 24px; }
+.page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; }
+.page-head h1 { font-size: 30px; font-weight: 700; line-height: 1.2; letter-spacing: -.02em; }
+.page-head .subtitle { margin-top: 6px; color: var(--muted); font-size: 15px; }
+
+/* --- Buttons (the dialog's; pages add their own kinds) --- */
+.btn {
+  padding: 9px 16px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+.btn.primary { background: var(--accent); color: #FFFFFF; }
+.btn.primary:hover { filter: brightness(1.1); }
+.btn.secondary { background: var(--inset); border-color: var(--line); color: var(--text); }
+.btn.secondary:hover { background: var(--hover); }
+
+/* --- Toast: one line from the app, bottom centre of the page area --- */
+.toast-slot {
+  position: fixed;
+  left: var(--side-w);
+  right: 0;
+  bottom: 24px;
+  z-index: 30;
+  display: flex;
+  justify-content: center;
+  padding: 0 24px;
+  pointer-events: none;
+}
+.toast {
+  max-width: 560px;
+  padding: 12px 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  visibility: hidden;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity .18s, transform .18s, visibility 0s .18s;
+}
+.toast.show { visibility: visible; opacity: 1; transform: none; transition: opacity .18s, transform .18s; }
+
+/* --- Dialog: a question or message from the app, one at a time --- */
+.dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--backdrop);
+}
+.dialog-box {
+  width: min(440px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--shadow-pop);
+}
+.dialog-box h2 { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.dialog-box h2 svg { flex: none; color: var(--accent-text); }
+.dialog-box.warn h2 svg { color: var(--warn); }
+.dialog-text { color: var(--muted); font-size: 14px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
+.dialog-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 10px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .toast, .toast.show { transition: none; }
+}

@@ -17,11 +17,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- The logic tests and the Mac version are separate projects in their own folders -->
+    <!-- The logic tests and the Mac version are separate projects in their own folders; the page tests and the docs
+         aren't part of the app; web/ is embedded below -->
     <Compile Remove="tests/**" />
-    <None Remove="tests/**;mac/**" />
+    <None Remove="tests/**;mac/**;webtest/**;docs/**;web/**" />
     <!-- The icon, embedded so the app's windows can show it too -->
     <EmbeddedResource Include="FluxFlow.ico" LogicalName="FluxFlow.ico" />
+    <!-- The window's page (HTML, CSS, JavaScript, fonts), served from inside the exe at https://fluxflow.local/ -->
+    <EmbeddedResource Include="web\**\*" LogicalName="web/%(RecursiveDir)%(Filename)%(Extension)" />
     <!-- Embedded browser used only for the "Add account" login window -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
     <!-- Windows DPAPI: encrypts saved logins so only your Windows user can read them -->

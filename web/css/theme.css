@@ -1,0 +1,61 @@
+/* The two colour sets, and nothing else: app.css uses these variables, so both themes share one layout and font set.
+   app.js sets <html data-theme="dark|light">; anything else gets dark. */
+
+/* Dark: look A, "Obsidian" */
+:root,
+:root[data-theme="dark"] {
+  --bg: #0B0C10;
+  --side: #08090C;
+  --card: #13151C;
+  --inset: #0F1117;
+  --line: #232634;
+  --text: #ECEEF4;
+  --muted: #9AA1B5;
+  --faint: #8E95A9;
+  --accent: #7C3AED;
+  --accent-text: #A78BFA;
+  --accent-soft: #1A1530;
+  --good: #34D399;
+  --warn: #F59E0B;
+  --bad: #F87171;
+
+  /* More from the look A mockup: sidebar edge and links, logo tile, pop-ups */
+  --scheme: dark;
+  --side-line: #1A1D26;
+  --nav-text: #9AA1B5;
+  --hover: #14161D;
+  --logo-bg: #7C3AED;
+  --logo-fg: #FFFFFF;
+  --nav-active: #ECEEF4;
+  --shadow-pop: 0 16px 40px rgba(0, 0, 0, .55);
+  --backdrop: rgba(4, 5, 8, .66);
+}
+
+/* Light: look C, "Daylight" */
+:root[data-theme="light"] {
+  --bg: #F4F5F9;
+  --side: #FFFFFF;
+  --card: #FFFFFF;
+  --inset: #F4F5F9;
+  --line: #E4E7EF;
+  --text: #14161F;
+  --muted: #5B6275;
+  --faint: #5B6275;
+  --accent: #6D28D9;
+  --accent-text: #6D28D9;
+  --accent-soft: #F1EBFF;
+  --good: #047857;
+  --warn: #B45309;
+  --bad: #B91C1C;
+
+  /* More from the look C mockup */
+  --scheme: light;
+  --side-line: #E4E7EF;
+  --nav-text: #4B5265;
+  --hover: #EEF0F6;
+  --logo-bg: #14161F;
+  --logo-fg: #C4B5FD;
+  --nav-active: #5B21B6;
+  --shadow-pop: 0 16px 40px rgba(20, 22, 31, .18);
+  --backdrop: rgba(20, 22, 31, .32);
+}
