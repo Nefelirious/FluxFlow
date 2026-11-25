@@ -7,6 +7,7 @@ namespace FluxFlow;
 static class UiProtocol
 {
     const int MaxName = 64;
+    static readonly JsonElement EmptyObject = JsonDocument.Parse("{}").RootElement.Clone();
 
     public static JsonSerializerOptions Json { get; } = new()
     {
@@ -37,7 +38,12 @@ static class UiProtocol
             }
             else
             {
-                value = root.TryGetProperty("args", out var a) ? a.Clone() : JsonDocument.Parse("{}").RootElement;
+                if (root.TryGetProperty("args", out var a))
+                {
+                    if (a.ValueKind != JsonValueKind.Object) return false;
+                    value = a.Clone();
+                }
+                else value = EmptyObject;
             }
             msg = new UiIn(type, name, value);
             return true;
