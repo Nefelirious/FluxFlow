@@ -48,6 +48,7 @@ static class T
             ("keys", KeyNamesTests.Run),
             ("schema", SchemaTests.Run),
             ("protocol", UiProtocolTests.Run),
+            ("webhost", WebHostTests.Run),
         })
         {
             if (only != "" && only != name) continue;
