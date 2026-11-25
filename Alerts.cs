@@ -181,3 +181,10 @@ sealed class Alerter
         }
     }
 }
+
+/// <summary>The saved Discord webhook address: encrypted with Windows DPAPI, so it lives here and not in Settings.cs.</summary>
+static class SettingsWebhook
+{
+    public static string GetWebhook(this Settings s) => Alerter.UnprotectSecret(s.AlertWebhookProtected);
+    public static void SetWebhook(this Settings s, string url) => s.AlertWebhookProtected = Alerter.ProtectSecret(url);
+}

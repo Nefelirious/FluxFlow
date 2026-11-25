@@ -1523,6 +1523,7 @@ sealed class MainForm : Form
 
     void LoadSettingsIntoControls()
     {
+        _settings.Normalize();
         _place.Text = _settings.PlaceId;
         _delay.Value = Math.Clamp(_settings.DelaySeconds, 3, 120);
 
@@ -1565,9 +1566,8 @@ sealed class MainForm : Form
         _walkStop.Value = Math.Clamp(_settings.WalkStopBarY, 450, 760);
         _walkAim.Value = Math.Clamp(_settings.WalkAimX, 1000, 1400);
         _walkReach.Value = Math.Clamp(_settings.WalkReachPx, 1, 20);
-        _routes = RouteStore.Migrate(_settings.Routes, _settings.RoutePins, _settings.RouteOrder,
-            _walkMode.SelectedIndex, (int)_walkDwell.Value, _walkHunt.Checked);
-        _activeRoute = Math.Clamp(_settings.ActiveRoute, 0, _routes.Count - 1);
+        _routes = _settings.Routes;   // already normalised
+        _activeRoute = _settings.ActiveRoute;
         _routeSlot.Items = _routes.Select(r => r.Name).ToArray();
         _routeSlot.SelectedIndex = _activeRoute;
         ShowRouteSlot(_activeRoute);

@@ -1,0 +1,120 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace FluxFlow;
+
+/// <summary>One skill slot as saved in the settings file.</summary>
+sealed class SkillSlot
+{
+    public bool On { get; set; }
+    public int Key { get; set; }                 // System.Windows.Forms.Keys value
+    public int CooldownSeconds { get; set; } = 10;
+}
+
+/// <summary>Non-secret UI preferences. This is the app's live model: the window reads and writes it.</summary>
+sealed class Settings
+{
+    public const int SkillSlotCount = 6;
+
+    public string PlaceId { get; set; } = "";
+    public int DelaySeconds { get; set; } = 6;
+    public int AfkMinutes { get; set; } = 5;
+    public int AfkAction { get; set; } = 0;   // 0 = jump, 1 = step forward and back, 2 = custom key
+    public int AfkKey { get; set; } = 0;      // System.Windows.Forms.Keys value used for the custom key (0 = not set yet)
+    public int FishLeadMs { get; set; } = 40; // how far ahead auto-fish aims (milliseconds)
+    public int FishCastKey { get; set; } = 0; // 0 = cast with B, 1 = cast with E
+    public int FishReelKey { get; set; } = 0; // 0 = reel with B, 1 = reel with E
+    public bool KeepAwake { get; set; } = true;       // keep the PC and screen awake while a tool is on
+    public bool CheckUpdates { get; set; } = true;    // look for a new FluxFlow version on GitHub (it always asks first)
+    public bool TrayOnMinimize { get; set; } = true;  // minimizing hides FluxFlow to the tray
+    public bool SaverOn { get; set; } = false;   // background saver switched on
+    public int SaverLevel { get; set; } = 0;     // 0 = light, 1 = strong
+    public int AttackClicksPerSecond { get; set; } = 8;   // auto-attack speed (it is never saved as "on")
+    public List<SkillSlot> Skills { get; set; } = new();  // auto-attack skill rotation (keys + cooldowns)
+    public bool XpCounterOn { get; set; } = true;         // session XP counter reads the EXP line on screen
+    public bool StuckAlertOn { get; set; } = false;       // stuck alert switched on
+    public int StuckMinutes { get; set; } = 5;            // minutes of doing nothing before the alert
+    public bool StuckNoXpOn { get; set; } = true;         // also alert when no XP comes in while farming
+    public int StuckNoXpMinutes { get; set; } = 5;        // minutes without XP before that alert
+    public bool AlertBeep { get; set; } = true;           // beep on this PC when an alert fires
+    public string AlertPingUserId { get; set; } = "";    // Discord user ID to @mention in alerts (optional)
+    public string AlertWebhookProtected { get; set; } = "";   // Discord webhook address, encrypted for this Windows user
+    public bool RejoinOn { get; set; } = false;         // start an account again when its window crashes or is disconnected
+    public bool ReportOn { get; set; } = false;         // regular Discord progress report
+    public int ReportMinutes { get; set; } = 60;        // how often
+    public bool AlertScreenshot { get; set; } = true;   // add a picture of the Roblox window to alerts and reports
+
+    public int Theme { get; set; } = 0;                 // 0 = dark, 1 = light, 2 = same as Windows
+
+    // ---- Auto-walk (the route is saved as flat lists so the file stays simple)
+    public List<SavedRoute> Routes { get; set; } = new(); // saved routes, one per area (V1.4+)
+    public int ActiveRoute { get; set; } = 0;             // which saved route is in use
+    public List<float> RoutePins { get; set; } = new();   // V1.3's single route (only read once, to move it into Routes)
+    public List<int> RouteOrder { get; set; } = new();
+    public int WalkMode { get; set; } = 0;                // 0 = loop, 1 = back and forth
+    public int WalkDwellSeconds { get; set; } = 3;        // wait at every stop
+    public bool WalkHunt { get; set; } = false;           // chase monsters that are in sight
+    public bool WalkAttack { get; set; } = true;          // turn on Auto-attack together with Auto-walk
+    public int WalkReachPx { get; set; } = 4;             // a stop counts as reached this close (minimap pixels)
+    public int WalkStopBarY { get; set; } = 625;          // chase until the monster's bar is this low on screen (2560x1440 scale)
+    public int WalkAimX { get; set; } = 1230;             // screen x where something straight ahead of the character shows
+    public bool WalkSmartHunt { get; set; } = false;      // go for the monsters worth the most XP per second (opt-in)
+    public MobBook.Saved? MobBook { get; set; }           // what smart hunting has learned about monster types
+
+    // ---- Not saved: they only live while the app runs
+    [JsonIgnore] public string LaunchPrivate { get; set; } = "";   // private server link to launch with
+    [JsonIgnore] public string LaunchJob { get; set; } = "";       // job id to launch into
+    [JsonIgnore] public bool FishAutoCast { get; set; }            // auto-fish casts again by itself (never saved as "on")
+
+    static readonly JsonSerializerOptions Pretty = new() { WriteIndented = true };
+
+    static string FilePath => Path.Combine(AppPaths.DataDir, "settings.json");
+
+    /// <summary>Reads a settings file's text. A broken file gives defaults; unknown (newer) fields are ignored.</summary>
+    public static Settings FromJson(string json)
+    {
+        try { return JsonSerializer.Deserialize<Settings>(json) ?? new(); }
+        catch { return new(); }
+    }
+
+    public string ToJson() => JsonSerializer.Serialize(this, Pretty);
+
+    /// <summary>Makes every list the right size and every value usable. Safe to run again and again.</summary>
+    public void Normalize()
+    {
+        Skills ??= new();
+        while (Skills.Count < SkillSlotCount) Skills.Add(new SkillSlot());
+        for (int i = 0; i < SkillSlotCount; i++)
+            if (Skills[i].Key == 0) Skills[i].Key = 0x31 + i;   // slot 1..6 start on keys 1..6
+
+        Routes = RouteStore.Migrate(Routes, RoutePins, RouteOrder, WalkMode, WalkDwellSeconds, WalkHunt);
+        RoutePins = new();    // moved into Routes
+        RouteOrder = new();
+        ActiveRoute = Math.Clamp(ActiveRoute, 0, Routes.Count - 1);
+
+        if (AfkKey == 0) AfkKey = 0x20;   // Space
+    }
+
+    public static Settings Load()
+    {
+        try
+        {
+            if (File.Exists(FilePath))
+            {
+                var s = FromJson(File.ReadAllText(FilePath));
+                s.Normalize();
+                return s;
+            }
+        }
+        catch { }
+        var fresh = new Settings();
+        fresh.Normalize();
+        return fresh;
+    }
+
+    public void Save()
+    {
+        try { File.WriteAllText(FilePath, ToJson()); }
+        catch { }
+    }
+}

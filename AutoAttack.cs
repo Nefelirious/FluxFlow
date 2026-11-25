@@ -319,11 +319,3 @@ sealed class AutoClicker : IDisposable
     [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint uPeriod);
     [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint uPeriod);
 }
-
-/// <summary>One skill slot as saved in the settings file.</summary>
-sealed class SkillSlot
-{
-    public bool On { get; set; }
-    public int Key { get; set; }                 // System.Windows.Forms.Keys value
-    public int CooldownSeconds { get; set; } = 10;
-}

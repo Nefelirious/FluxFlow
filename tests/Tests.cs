@@ -44,6 +44,7 @@ static class T
             ("update", UpdateTests.Run),
             ("smart", MobBookTests.Run),
             ("guard", GuardTests.Run),
+            ("settings", SettingsTests.Run),
         })
         {
             if (only != "" && only != name) continue;
