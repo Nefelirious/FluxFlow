@@ -13,3 +13,7 @@ mac/build/
 *.suo
 # isolated work folders
 .worktrees/
+webtest/fixtures/
+webtest/shots/
+webtest/__pycache__/
+.pytest_cache/

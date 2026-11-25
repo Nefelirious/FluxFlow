@@ -29,6 +29,13 @@ static class T
 
     static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == "fixtures")
+        {
+            string dir = args.Length > 1 ? args[1] : "fixtures";
+            UiFixtures.Write(dir);
+            Console.WriteLine("wrote init.json, idle.json, busy.json, paused.json, many.json to " + dir);
+            return 0;
+        }
         string only = args.Length > 0 ? args[0] : "";
         foreach (var (name, fn) in new (string, Action)[] {
             ("minimap", MinimapTests),
