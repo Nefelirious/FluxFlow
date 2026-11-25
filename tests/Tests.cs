@@ -45,6 +45,7 @@ static class T
             ("smart", MobBookTests.Run),
             ("guard", GuardTests.Run),
             ("settings", SettingsTests.Run),
+            ("keys", KeyNamesTests.Run),
         })
         {
             if (only != "" && only != name) continue;
