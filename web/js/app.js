@@ -29,10 +29,11 @@ const RUNNING = {
   grind: ['attack', 'walk'],
   fish: ['fish'],
   online: ['afk', 'rejoin'],
-  progress: ['stuck', 'report'],
+  progress: ['xp', 'stuck', 'report'],
 };
 
 const TOAST_MS = 6000;
+const DIALOG_ARM_MS = 400;   // a new dialog's buttons wait this long, so a click or key meant for the last one can't answer it
 const links = {};     // page id → its sidebar link
 let footer;
 
@@ -53,6 +54,14 @@ function buildSidebar() {
 
   const nav = el('nav', 'nav');
   nav.setAttribute('aria-label', 'Pages');
+  // Switch at once: the browser's hashchange event only comes a moment later.
+  nav.addEventListener('click', (e) => {
+    const link = e.target.closest('a');
+    if (!link) return;
+    e.preventDefault();
+    if (location.hash !== link.hash) location.hash = link.hash;
+    showPage();
+  });
   for (const p of PAGES) {
     const a = el('a');
     a.href = `#${p.id}`;
@@ -144,7 +153,9 @@ function showToast(text) {
   toastTimer = setTimeout(() => toast.classList.remove('show'), TOAST_MS);
 }
 
-// --- Dialogs: shown one at a time, in the order they came; a button answers C# ---
+// --- Dialogs: shown one at a time, in the order they came; a button answers C#. The next dialog appears in the same
+// spot, so a double-click or a held Enter must not answer it unseen: its buttons only work after DIALOG_ARM_MS (then
+// the dialog gets data-armed), and the second click of a double-click and repeated keys are ignored. ---
 const dialogs = [];
 let openDialog = null;
 let focusBefore = null;
@@ -171,6 +182,7 @@ function showNextDialog() {
   const kind = ['info', 'warn', 'question'].includes(d.kind) ? d.kind : 'info';
   const root = el('div', 'dialog');
   const box = el('div', `dialog-box ${kind}`);
+  box.tabIndex = -1;
   box.setAttribute('role', kind === 'info' ? 'dialog' : 'alertdialog');
   box.setAttribute('aria-modal', 'true');
   box.setAttribute('aria-labelledby', 'dialog-title');
@@ -187,7 +199,13 @@ function showNextDialog() {
   labels.forEach((label, i) => {
     const b = el('button', `btn ${i === 0 ? 'primary' : 'secondary'}`, label);
     b.type = 'button';
-    b.addEventListener('click', () => answer(d.id, label));
+    b.disabled = true;
+    b.addEventListener('click', (e) => {
+      if (e.detail <= 1 && root.hasAttribute('data-armed')) answer(d.id, label);
+    });
+    b.addEventListener('keydown', (e) => {
+      if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+    });
     row.append(b);
   });
 
@@ -195,7 +213,15 @@ function showNextDialog() {
   root.append(box);
   document.body.append(root);
   openDialog = root;
-  row.querySelector('button').focus();
+  box.focus();
+  setTimeout(() => armDialog(root), DIALOG_ARM_MS);
+}
+
+function armDialog(root) {
+  if (!root.isConnected) return;
+  for (const b of root.querySelectorAll('button')) b.disabled = false;
+  root.toggleAttribute('data-armed', true);
+  root.querySelector('button').focus();
 }
 
 function answer(id, button) {

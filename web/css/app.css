@@ -189,6 +189,7 @@ button { font: inherit; color: inherit; }
   background: var(--card);
   box-shadow: var(--shadow-pop);
 }
+.dialog-box:focus { outline: none; }
 .dialog-box h2 { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
 .dialog-box h2 svg { flex: none; color: var(--accent-text); }
 .dialog-box.warn h2 svg { color: var(--warn); }

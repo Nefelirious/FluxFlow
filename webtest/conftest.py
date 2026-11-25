@@ -182,6 +182,9 @@ class Page:
     def click(self, sel):
         self.page.click(sel)
 
+    def dblclick(self, sel):
+        self.page.dblclick(sel)
+
     def fill(self, sel, text):
         """Type text into a field, then leave it (as when clicking somewhere else)."""
         self.page.fill(sel, text)
@@ -198,6 +201,17 @@ class Page:
     def keyboard(self, code):
         """Press a key on whatever has the focus, e.g. keyboard('KeyR')."""
         self.page.keyboard.press(code)
+
+    def key_down(self, code):
+        """Hold a key down on whatever has the focus. Again before key_up, it sends an auto-repeat (event.repeat)."""
+        self.page.keyboard.down(code)
+
+    def key_up(self, code):
+        self.page.keyboard.up(code)
+
+    def wait_for(self, sel):
+        """Wait until an element matching sel is shown (as long as the 5 s timeout)."""
+        self.page.wait_for_selector(sel)
 
     # --- reading ---
     def text(self, sel):
