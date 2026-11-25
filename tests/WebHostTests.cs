@@ -23,5 +23,22 @@ static class WebHostTests
         T.Check(WebAssets.TryResolve("https://fluxflow.local/fonts/InterVariable.woff2#x", index, out _, out string c3) && c3 == "font/woff2", "fragment ignored, font type");
         foreach (string u in new[] { "https://fluxflow.local/../Settings.cs", "https://fluxflow.local/js/%2e%2e/x.js", "https://fluxflow.local/js\\app.js", "https://fluxflow.local//js/app.js", "https://fluxflow.local/missing.js", "https://other.com/index.html", "https://fluxflow.local/index.exe", "https://fluxflow.local/js/./app.js" })
             T.Check(!WebAssets.TryResolve(u, index, out _, out _), "refused: " + u);
+
+        // Each guard on its own: the index is hand-built so it holds a file under the exact spelling the guard refuses,
+        // so the request would resolve if (and only if) that one guard were missing.
+        var trap = new Dictionary<string, string>
+        {
+            ["web/index.html"] = "web/index.html",
+            ["web/js/app.js"] = "web/js/app.js",
+            ["web/js\\app.js"] = "web/js\\app.js",
+            ["web//js/app.js"] = "web//js/app.js",
+            ["web/js/../index.html"] = "web/js/../index.html",
+            ["web/%69ndex.html"] = "web/%69ndex.html",
+        };
+        T.Check(WebAssets.TryResolve("https://fluxflow.local/js/app.js", trap, out _, out _), "trap index: the plain path does resolve");
+        T.Check(!WebAssets.TryResolve("https://fluxflow.local/js\\app.js", trap, out _, out _), "backslash guard");
+        T.Check(!WebAssets.TryResolve("https://fluxflow.local/js/../index.html", trap, out _, out _), "dot-dot guard");
+        T.Check(!WebAssets.TryResolve("https://fluxflow.local//js/app.js", trap, out _, out _), "double-slash guard");
+        T.Check(!WebAssets.TryResolve("https://fluxflow.local/%69ndex.html", trap, out _, out _), "percent guard");
     }
 }
