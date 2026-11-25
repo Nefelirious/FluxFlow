@@ -71,9 +71,9 @@ static class UiFixtures
         var route = new UiRoute(
             new List<UiRouteSlot> { new("Purgatory", 1_180_000, 3.2), new("Route 2", 0, 0), new("Route 3", 0, 0) },
             0,
-            new List<UiPoint> { new(0.20f, 0.30f), new(0.35f, 0.25f), new(0.50f, 0.40f), new(0.62f, 0.55f), new(0.45f, 0.70f), new(0.28f, 0.60f) },
+            new List<UiPoint> { new(0f, 0f), new(60f, -20f), new(120f, 10f), new(150f, 70f), new(80f, 110f), new(20f, 60f) },
             new List<int> { 0, 2, 3, 5 },
-            new UiPoint(0.50f, 0.50f), false);
+            new UiPoint(40f, 30f), false);
         var update = new UiUpdate(true, false, "V2.1", "https://github.com/OWNER/FluxFlow/releases/tag/v2.1.0", false);
 
         return UiProtocol.State(new UiState(Version, Label, true, SettingsSchema.Export(s), tools, xp, accounts,
