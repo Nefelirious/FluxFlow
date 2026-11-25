@@ -47,6 +47,7 @@ static class T
             ("settings", SettingsTests.Run),
             ("keys", KeyNamesTests.Run),
             ("schema", SchemaTests.Run),
+            ("protocol", UiProtocolTests.Run),
         })
         {
             if (only != "" && only != name) continue;
