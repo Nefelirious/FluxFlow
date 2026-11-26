@@ -6,6 +6,26 @@ static class BrainTests
 {
     static PointF P(double x, double y) => new((float)x, (float)y);
 
+    /// <summary>Watches a hunting run: was the lava alarm raised, and should it have been (3 lava hits within 4 minutes)?</summary>
+    sealed class HuntAlarm
+    {
+        public readonly List<double> Hits = new();
+        public bool Raised;
+        public int Most => Hits.Count == 0 ? 0 : Hits.Max(t => Hits.Count(u => u >= t && u - t <= 240));
+        public bool Due => Most >= 3;
+    }
+
+    static HuntAlarm WatchHuntAlarm(WalkSim sim)
+    {
+        var a = new HuntAlarm();
+        sim.OnTick = (b, dt) =>
+        {
+            while (a.Hits.Count < b.LavaHits) a.Hits.Add(sim.Now);
+            a.Raised |= b.LavaTrouble.Contains("hunting");
+        };
+        return a;
+    }
+
     // A route A -> B -> C -> back, pins spread along it so the minimap always shows some of them.
     static (RouteMap map, WalkSim sim) Course(Random? seed = null)
     {
@@ -186,14 +206,78 @@ static class BrainTests
             map.Route.AddRange(new[] { 1, 2 });
             var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 0.5, AttackAtStops = false });
             int entriesAfterLap2 = -1;
-            sim.OnTick = (b, dt) => { if (b.Laps >= 2 && entriesAfterLap2 < 0) entriesAfterLap2 = sim.LavaEntries; };
+            string alarm = "";
+            sim.OnTick = (b, dt) =>
+            {
+                if (b.Laps >= 2 && entriesAfterLap2 < 0) entriesAfterLap2 = sim.LavaEntries;
+                if (alarm == "") alarm = b.LavaTrouble;
+            };
             sim.Run(brain, 900, () => brain.Laps >= 6);
             int late = entriesAfterLap2 < 0 ? -1 : sim.LavaEntries - entriesAfterLap2;
             T.Check(brain.Laps >= 6, $"{what}: still walks the route (6 laps)", $"laps={brain.Laps} t={sim.Now:0} at ({sim.X:0},{sim.Y:0}) {brain.Status}");
             T.Check(late == 0, $"{what}: after two laps it goes around and never steps in again", $"{late} more time(s), {sim.LavaEntries} in all");
             T.Check(sim.LavaEntries == 0 || sim.LavaSeconds / sim.LavaEntries < 1.2, $"{what}: gets out quickly each time",
                 $"{sim.LavaSeconds:0.0} s in lava over {sim.LavaEntries} time(s)");
+            T.Check(brain.LavaGiveUps == 0 && alarm == "", $"{what}: it finds the way around, so it never gives up or raises the lava alarm",
+                $"gave up {brain.LavaGiveUps} time(s), alarm '{alarm}'");
         }
+
+        // Lava that can't be walked around (a long strip, a river right across the map). It tries a few times on one leg,
+        // then walks straight through to the next stop as V1.5 did, instead of stepping in and out all night.
+        foreach (var (lava, what) in new[] { (new RectangleF(60, 5, 140, 20), "a 140x20 lava strip"), (new RectangleF(-400, 15, 1000, 8), "a lava river") })
+        {
+            var (map, sim) = Course();
+            sim.X = 90; sim.Y = -20;
+            sim.Lava.Add(lava);
+            map.Route.AddRange(new[] { 1, 2 });
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 0.5, AttackAtStops = false });
+            int atLap2 = -1, atLap3 = -1;
+            bool said = false;
+            sim.OnTick = (b, dt) =>
+            {
+                if (b.Laps >= 2 && atLap2 < 0) atLap2 = sim.LavaEntries;
+                if (b.Laps >= 3 && atLap3 < 0) atLap3 = sim.LavaEntries;
+                said |= b.Status.StartsWith("Lava! No way around it found");
+            };
+            sim.Run(brain, 900, () => brain.Laps >= 3);
+            T.Check(brain.Laps >= 3, $"{what}: no way around, but it still walks the route (3 laps in 15 min)",
+                $"laps={brain.Laps} t={sim.Now:0} lava entries {sim.LavaEntries} at ({sim.X:0},{sim.Y:0}) {brain.Status}");
+            T.Check(said && brain.LavaGiveUps > 0 && brain.LavaTrouble.Contains("no way around"), $"{what}: it says so and raises the lava alarm",
+                $"said {said}, gave up {brain.LavaGiveUps} time(s), alarm '{brain.LavaTrouble}'");
+            T.Check(atLap3 >= 0 && atLap3 - atLap2 <= 2, $"{what}: once it knows, it steps in only once per crossing, as V1.5 did",
+                $"{atLap3 - atLap2} time(s) in the third lap, {sim.LavaEntries} in all");
+            sim.Lava.Clear();
+            sim.Run(brain, 400);
+            T.Check(brain.LavaTrouble == "", $"{what}: the lava alarm goes away by itself when lava no longer gets in the way", brain.LavaTrouble);
+        }
+
+        // The game's warning may stay on screen a moment after leaving the lava (the real timing is not known yet). If it is
+        // gone within a second it backs out once each time, not three times. Walking back in while the warning is still up
+        // counts as a new time.
+        foreach (double stays in new[] { 1.0, 6.0 })
+        {
+            var (map, sim) = Course();
+            sim.X = 90; sim.Y = -20;
+            sim.WarningStays = stays;
+            sim.Lava.Add(new RectangleF(111, 11, 18, 18));
+            map.Route.AddRange(new[] { 1, 2 });
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 0.5, AttackAtStops = false });
+            double backing = 0;
+            while (sim.Now < 900 && brain.Laps < 6)
+            {
+                var cmd = brain.Step(sim.Observe());
+                if (cmd.Back) backing += 0.08;
+                sim.Apply(cmd, 0.08);
+            }
+            T.Check(brain.Laps >= 6, $"warning stays up {stays} s: still walks the route (6 laps)", $"laps={brain.Laps} t={sim.Now:0} {brain.Status}");
+            if (stays <= 1)
+                T.Check(sim.LavaEntries > 0 && backing / sim.LavaEntries <= 1.2, $"warning stays up {stays} s: backs out once each time",
+                    $"{backing:0.0} s backing over {sim.LavaEntries} time(s)");
+            T.Check(brain.LavaHits >= sim.LavaEntries && sim.LavaSeconds / Math.Max(1, sim.LavaEntries) < 1.2,
+                $"warning stays up {stays} s: walking back in is noticed, and it gets out quickly",
+                $"{brain.LavaHits} counted, {sim.LavaEntries} real, {sim.LavaSeconds:0.0} s in lava");
+        }
+
         {
             // no route and no map position: it can only back out and turn away
             var sim = new WalkSim { X = 0, Y = 0, Heading = 90 };
@@ -203,6 +287,33 @@ static class BrainTests
             T.Check(sim.LavaEntries > 0 && sim.LavaSeconds / sim.LavaEntries < 1.2, "without a route it still backs straight out of lava",
                 $"{sim.LavaSeconds:0.0} s in lava over {sim.LavaEntries} time(s)");
             T.Check(brain.LavaHits == sim.LavaEntries, "it counts each time it walked into lava", $"{brain.LavaHits} counted, {sim.LavaEntries} real");
+        }
+
+        // 12 -------------------------------------------------------------- a monster across lava
+        {
+            // no route; the monster stands still 40 px away, beyond a 10 px strip of lava
+            var sim = new WalkSim { X = 0, Y = 0, Heading = 0, Respawn = false };
+            sim.Lava.Add(new RectangleF(-400, -22, 800, 10));
+            sim.Mobs.Add((0, -40, 1.0, 0));
+            var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true });
+            var alarm = WatchHuntAlarm(sim);
+            sim.Run(brain, 300);
+            T.Check(sim.LavaEntries <= 12, "a monster across lava: it stops chasing that way instead of dipping in again and again",
+                $"{sim.LavaEntries} lava entries in 300 s, kills {sim.Kills}");
+            T.Check(alarm.Raised == alarm.Due, "a monster across lava: lava hits while hunting count toward the alarm (3 in 4 min)",
+                $"raised {alarm.Raised}, most hits in 4 min {alarm.Most}");
+        }
+        {
+            // three monsters across the lava, a little apart: it goes after each one in turn
+            var sim = new WalkSim { X = 0, Y = 0, Heading = 0, Respawn = false };
+            sim.Lava.Add(new RectangleF(-400, -22, 800, 10));
+            foreach (double x in new[] { -30.0, 0, 30 }) sim.Mobs.Add((x, -40, 1.0, 0));
+            var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true });
+            var alarm = WatchHuntAlarm(sim);
+            sim.Run(brain, 300);
+            T.Check(sim.LavaEntries <= 15, "three monsters across lava: it does not keep dipping in", $"{sim.LavaEntries} lava entries in 300 s, kills {sim.Kills}");
+            T.Check(alarm.Raised == alarm.Due, "three monsters across lava: lava hits while hunting count toward the alarm (3 in 4 min)",
+                $"raised {alarm.Raised}, most hits in 4 min {alarm.Most}");
         }
     }
 }

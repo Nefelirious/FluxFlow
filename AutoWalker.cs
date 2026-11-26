@@ -107,6 +107,7 @@ sealed class AutoWalker : IDisposable
         long lastJumpMs = -10000;
         int tick = 0;
         string lastStatus = "";
+        string lastLava = "";
         var stuckTimes = new Queue<DateTime>();
         int lastStuck = 0;
         List<MobFinder.Bar>? lastBars = null;
@@ -202,13 +203,20 @@ sealed class AutoWalker : IDisposable
                     if (brain.StuckCount != lastStuck) { lastStuck = brain.StuckCount; stuckTimes.Enqueue(DateTime.UtcNow); }
                     while (stuckTimes.Count > 0 && DateTime.UtcNow - stuckTimes.Peek() > TimeSpan.FromMinutes(4)) stuckTimes.Dequeue();
                     bool stuckLoop = stuckTimes.Count >= 6;
+                    // Lava that keeps getting in the way (no way around it on the route, or again and again while hunting)
+                    // counts like a stuck loop: it is shown as the pause reason, and the stuck alert fires if it goes on.
+                    string lava = brain.LavaTrouble;
                     if (stuckLoop) _pauseReason = "it keeps getting stuck on something";
-                    else _pauseReason = bad ? cmd.Status : "";
-                    if (!bad && !stuckLoop) Interlocked.Exchange(ref _lastActivityTicks, DateTime.UtcNow.Ticks);
+                    else if (bad) _pauseReason = cmd.Status;
+                    else _pauseReason = lava;
+                    if (!bad && !stuckLoop && lava.Length == 0) Interlocked.Exchange(ref _lastActivityTicks, DateTime.UtcNow.Ticks);
 
                     if (cmd.Status != lastStatus && (bad || cmd.Status.StartsWith("Reached") || cmd.Status.StartsWith("Stuck") || cmd.Status.StartsWith("Lava") || cmd.Status.StartsWith("Testing")))
                         Log?.Invoke("Auto-walk: " + cmd.Status);
                     lastStatus = cmd.Status;
+                    if (lava != lastLava)
+                        Log?.Invoke(lava.Length > 0 ? "Auto-walk: lava keeps getting in the way: " + lava + "." : "Auto-walk: lava no longer gets in the way.");
+                    lastLava = lava;
 
 
                 }

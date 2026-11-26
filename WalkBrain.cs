@@ -19,6 +19,9 @@ namespace FluxFlow;
 ///    Without monsters in sight it follows the route, or with no route it looks around and wanders.
 ///  - Lava: when the game says "The lava burns!" it walks straight back out the way it came, and remembers where on the
 ///    map that was. The route then goes around the places it remembers (it learns the edge of a pool over a few laps).
+///    A leg of the route that still meets lava 12 times has lava it cannot get around (a lake or a river): it walks
+///    straight through to the next stop, as V1.5 did; on later laps the first lava on that leg means straight through. While
+///    hunting, monsters in a direction that led into lava are left alone for a while. Either way it raises the alarm.
 /// </summary>
 sealed class WalkBrain
 {
@@ -67,6 +70,16 @@ sealed class WalkBrain
     public MobFinder.Bar? Target => TargetSeen ? target : null;   // the monster picked from what is on screen
     public MobFinder.Bar? Chasing;            // the monster we went after this step (null = not hunting this step)
     public int LavaHits;                      // how many times it walked into lava
+    public int LavaGiveUps;                   // times it walked into lava and on through it (no way around found on that leg)
+
+    /// <summary>
+    /// Why lava keeps getting in the way ("" = it does not), so the walker raises the alarm (pause reason and stuck alert):
+    /// in the last 4 minutes it walked straight through lava it found no way around on the route, or it walked into lava
+    /// 3 times while hunting. Once is only shown; if it goes on, the stuck alert fires (after 5 minutes, by default).
+    /// </summary>
+    public string LavaTrouble =>
+        now - lastGiveUpAt <= 240 ? $"it found no way around the lava on the way to stop {giveUpStop + 1}, so it walks straight through" :
+        huntLavaTimes.Count(t => now - t <= 240) >= 3 ? "it keeps walking into lava while hunting" : "";
 
     /// <summary>Screen pixels until a monster is in reach (0 = in reach). One behind us still needs turning to.</summary>
     public float DistToReach(MobFinder.Bar b) => b.TopY > 900 ? 100f : Math.Max(0f, s.StopBarY - 120 - b.TopY);
@@ -118,9 +131,25 @@ sealed class WalkBrain
     sealed class LavaSpot { public PointF P; public int Side; }
     readonly List<LavaSpot> lava = new();
     const double LavaClear = 6;               // stay this far (minimap px) from a remembered lava place
+    // Lava hits on one leg of the route before it stops trying to go around. Learning the edge of a pool it can walk
+    // around takes up to about 10 (pretend world); a lake or river across the leg would keep it stepping in for ever.
+    const int LavaTries = 12;
+    const int BackOutTicks = 10;              // one go of backing out of the lava
     bool wasInLava;
     int lavaBacks, lavaTurnSide = 1, detourSide;
+    int legFrom = -1;                         // the stop it last reached (-1 = none yet): with WaypointIndex, the leg it is on
+    int legLavaHits;                          // lava hits (not while chasing) since that stop
+    bool throughLava;                         // no way around found: straight through to the next stop, as V1.5 did
+    readonly HashSet<(int From, int To)> lavaLegs = new();   // legs where it found no way around: it walks straight through
+    double lavaBackAt = -100;                 // when it last started backing out
+    int fwdSinceBack;                         // ticks walked forward since then (the back-out's own moves not counted)
     double noChaseUntil = -100;
+    // Directions that led into lava a moment ago (heading, until when), while hunting: monsters that way are left alone,
+    // and looking around does not walk on that way.
+    readonly List<(double Heading, double Until)> lavaWays = new();
+    readonly Queue<double> huntLavaTimes = new();   // when it walked into lava while hunting (chasing or looking around)
+    double lastGiveUpAt = -1000;
+    int giveUpStop;                           // the stop it was walking to then
     readonly Queue<(double t, PointF p)> recentPos = new();
 
     sealed record Phase(int Ticks, bool Fwd, bool Back, bool Jump, int TurnMsPerTick, string Name);
@@ -146,6 +175,7 @@ sealed class WalkBrain
         double dt = lastNow < 0 ? TickMs / 1000.0 : Math.Max(0.001, now - lastNow);
         lastNow = now;
         var cmd = new Cmd();
+        bool chasedLastStep = Chasing != null;
         Chasing = null;
 
         // A long gap means we were not running (the game window was not in front): nothing moved in that time, so forget
@@ -164,11 +194,15 @@ sealed class WalkBrain
         haveHeading = o.HaveHeading;
         if (haveHeading) heading = Norm(o.Heading);
 
-        // monsters seen (kept for a moment so one missed picture does not drop the target)
+        // monsters seen (kept for a moment so one missed picture does not drop the target). Monsters the way that hunting
+        // went into lava a moment ago are left alone: one standing across lava would pull it back in again and again.
+        lavaWays.RemoveAll(w => now >= w.Until);
+        while (huntLavaTimes.Count > 0 && now - huntLavaTimes.Peek() > 240) huntLavaTimes.Dequeue();
         if (o.Bars != null)
         {
-            if (o.Bars.Count > 0) { target = PickTarget(o.Bars); targetTime = now; }
-            else if (now - targetTime > 0.8) target = null;
+            IReadOnlyList<MobFinder.Bar> bars = lavaWays.Count == 0 ? o.Bars : o.Bars.Where(b => !TowardLava(b)).ToList();
+            if (bars.Count > 0) { target = PickTarget(bars); targetTime = now; }
+            else if (o.Bars.Count > 0 || now - targetTime > 0.8) target = null;
         }
         TargetSeen = target != null && now - targetTime <= 0.8;
 
@@ -208,8 +242,15 @@ sealed class WalkBrain
         bool haveRoute = s.Map != null && s.Map.Route.Count > 0;
 
         // ---- lava: the game's warning is on screen. Back out (again, if one go was not enough).
-        if (o.InLava && !wasInLava) MeetLava(haveRoute);
-        else if (o.InLava && curPhase == null && recovery.Count == 0 && lavaBacks < 3) BackOutOfLava(haveRoute);
+        if (o.InLava && !wasInLava) MeetLava(haveRoute, chasedLastStep);
+        else if (o.InLava && !throughLava && curPhase == null && recovery.Count == 0)
+        {
+            // Still on screen after backing out. The warning may stay up a moment after leaving the lava, so this goes by
+            // time: walked forward again about as far as it backed out = it may be back in (a new hit); otherwise back out
+            // once more only if the warning stays up well past the back-out.
+            if (fwdSinceBack >= 6) MeetLava(haveRoute, chasedLastStep);
+            else if (now - lavaBackAt > BackOutTicks * TickMs / 1000.0 + 0.5 && lavaBacks < 3) BackOutOfLava(haveRoute);
+        }
         wasInLava = o.InLava;
 
         // ---- 3. what to do
@@ -219,10 +260,12 @@ sealed class WalkBrain
             curPhase = recovery.Dequeue();
             phaseLeft = curPhase.Ticks;
         }
+        bool lavaMove = false;
         if (curPhase != null)
         {
             DoPhase(cmd, curPhase);
-            cmd.Status = Status = (curPhase.Name.Contains("lava") ? "Lava! " : "Stuck: ") + curPhase.Name;
+            lavaMove = curPhase.Name.Contains("lava");
+            cmd.Status = Status = (lavaMove ? "Lava! " : "Stuck: ") + curPhase.Name;
             if (--phaseLeft <= 0) curPhase = null;
         }
         else if (chasing)
@@ -245,6 +288,7 @@ sealed class WalkBrain
         }
 
         DetectStuck(cmd);
+        if (cmd.Forward && !lavaMove) fwdSinceBack++;
         Finish(cmd);
         return cmd;
     }
@@ -391,6 +435,9 @@ sealed class WalkBrain
 
         if (dist <= s.ReachPx)
         {
+            legFrom = WaypointIndex;    // a new leg starts here: go around lava again, unless it is a leg known for it
+            legLavaHits = 0;
+            throughLava = false;
             dwellUntil = now + Math.Max(0.1, s.DwellSeconds);
             cmd.AttackGate = s.AttackAtStops;
             cmd.Status = Status = $"Reached stop {WaypointIndex + 1} of {map.Route.Count}";
@@ -400,15 +447,43 @@ sealed class WalkBrain
         PointF aim = AroundLava(pos, target);
         double desired = Norm(Math.Atan2(aim.X - pos.X, -(aim.Y - pos.Y)) * 180 / Math.PI);
         SteerTo(cmd, desired, 30);
-        cmd.Status = Status = $"Walking to stop {WaypointIndex + 1} of {map.Route.Count} ({dist:0} px away)" + (detourSide != 0 ? ", around lava" : "");
+        cmd.Status = Status = throughLava
+            ? $"Lava! No way around it found: walking straight through to stop {WaypointIndex + 1} of {map.Route.Count}"
+            : $"Walking to stop {WaypointIndex + 1} of {map.Route.Count} ({dist:0} px away)" + (detourSide != 0 ? ", around lava" : "");
     }
 
     // ------------------------------------------------------------------ lava
-    void MeetLava(bool haveRoute)
+    void MeetLava(bool haveRoute, bool chasing)
     {
         LavaHits++;
         lavaBacks = 0;
         noChaseUntil = now + 5;     // a monster standing in the lava is not worth it
+        string why = "";
+        if (chasing || !haveRoute)
+        {
+            // Hunting led into lava: leave the monsters that way alone for a while (one standing across the lava would
+            // pull it back in after every back-out), and do not walk on that way when looking around.
+            lavaWays.Add((heading, now + 30));
+            huntLavaTimes.Enqueue(now);
+            if (s.Hunt) why = ", and leaving the monsters that way alone for 30 s";
+        }
+        else if (!throughLava && ++legLavaHits >= (lavaLegs.Contains((legFrom, WaypointIndex)) ? 1 : LavaTries))
+        {
+            // It keeps walking into lava on this leg and has found no way around (a lava lake or river across the route).
+            // Rather than stepping in and out all night: no more backing out or going around until the next stop is
+            // reached, it walks straight through as V1.5 did. The leg is remembered: next time round it still goes
+            // around what it knows, but the first lava on that leg means straight through.
+            throughLava = true;
+            lavaLegs.Add((legFrom, WaypointIndex));
+        }
+        if (throughLava)
+        {
+            // walking straight through: the walker raises the alarm (see LavaTrouble)
+            LavaGiveUps++;
+            lastGiveUpAt = now;
+            giveUpStop = WaypointIndex;
+            return;
+        }
         if (Pos.HasValue && !Lost)
         {
             // the lava is where we are and goes on ahead (the way we were walking)
@@ -430,22 +505,25 @@ sealed class WalkBrain
                 lava.Add(new LavaSpot { P = new PointF((float)(p.X + ux * ahead), (float)(p.Y + uy * ahead)), Side = side });
             if (lava.Count > 300) lava.RemoveRange(0, lava.Count - 300);
         }
-        BackOutOfLava(haveRoute);
+        BackOutOfLava(haveRoute, why);
     }
 
-    void BackOutOfLava(bool haveRoute)
+    void BackOutOfLava(bool haveRoute, string why = "")
     {
         lavaBacks++;
+        lavaBackAt = now;
+        fwdSinceBack = 0;
         recovery.Clear();
         curPhase = null;
-        recovery.Enqueue(new Phase(10, false, true, false, 0, "backing out of the lava"));
+        recovery.Enqueue(new Phase(BackOutTicks, false, true, false, 0, "backing out of the lava" + why));
         if (!haveRoute || !Pos.HasValue || Lost)
         {
-            // no map to plan a way round: turn away and walk on, the other way each time
+            // no map to plan a way round: turn away and walk on, the other way each time. 150 degrees, so it always walks
+            // off within 30 degrees of straight back (100 could point it back into a long strip it met at a slant).
             lavaTurnSide = -lavaTurnSide;
             double perTick = Math.Max(1, Math.Abs(TurnRate) * TickMs / 1000.0);
             int dirKey = Math.Sign(TurnRate) == 0 ? 1 : Math.Sign(TurnRate);
-            recovery.Enqueue(new Phase((int)Math.Ceiling(100 / perTick), false, false, false, lavaTurnSide * dirKey * TickMs, "turning away from the lava"));
+            recovery.Enqueue(new Phase((int)Math.Ceiling(150 / perTick), false, false, false, lavaTurnSide * dirKey * TickMs, "turning away from the lava"));
             recovery.Enqueue(new Phase(15, true, false, false, 0, "walking away from the lava"));
         }
     }
@@ -458,7 +536,7 @@ sealed class WalkBrain
     {
         detourSide = 0;
         double gx = goal.X - pos.X, gy = goal.Y - pos.Y, len = Dist(gx, gy);
-        if (lava.Count == 0 || len < 1) return goal;
+        if (throughLava || lava.Count == 0 || len < 1) return goal;
         double ux = gx / len, uy = gy / len, nx = -uy, ny = ux;     // along the way, and across it
 
         bool any = false;
@@ -569,14 +647,23 @@ sealed class WalkBrain
         return fresh;
     }
 
+    const double Focal = 1028;                // screen px from the eye to the 2560x1440 screen (for directions on screen)
+
+    /// <summary>Is this monster within 30 degrees of a direction where hunting went into lava lately?</summary>
+    bool TowardLava(MobFinder.Bar b)
+    {
+        if (b.TopY > 900) return false;       // beside or behind: shows no direction (it turns to it first)
+        double bearing = heading + Math.Atan((b.CenterX - s.AimX) / Focal) * 180 / Math.PI;
+        return lavaWays.Any(w => Math.Abs(AngDiff(bearing, w.Heading)) <= 30);
+    }
+
     void Chase(Cmd cmd)
     {
         MobFinder.Bar t = target!.Value;
         Chasing = t;
-        const double focal = 1028;
         bool behind = t.TopY > 900;
         double dx = t.CenterX - s.AimX;
-        double yaw = Math.Atan(dx / focal) * 180 / Math.PI;     // + = the monster is to the right of straight ahead
+        double yaw = Math.Atan(dx / Focal) * 180 / Math.PI;     // + = the monster is to the right of straight ahead
 
         if (behind)
         {
@@ -613,6 +700,12 @@ sealed class WalkBrain
             cmd.Status = Status = "Looking for monsters";
             double perTick = Math.Abs(TurnRate) * TickMs / 1000.0;
             if (++wanderTicks * Math.Max(perTick, 1) >= 380) { wanderPhase = 1; wanderTicks = 0; }
+        }
+        else if (lavaWays.Any(w => Math.Abs(AngDiff(heading, w.Heading)) <= 45))
+        {
+            // not on towards the lava it walked into a moment ago (45 degrees either side): turn some more first
+            cmd.TurnMs = TurnFor(Math.Sign(TurnRate) * 90, 1.0);
+            cmd.Status = Status = "No monster in sight: turning away from the lava";
         }
         else
         {
