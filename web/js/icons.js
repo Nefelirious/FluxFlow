@@ -22,6 +22,7 @@ export const icons = Object.freeze({
   chevron: svg('<path d="M6 9l6 6 6-6"/>'),
   minus: svg('<path d="M5 12h14"/>', 2.4),
   plus: svg('<path d="M12 5v14M5 12h14"/>', 2.4),
+  close: svg('<path d="M6 6l12 12M18 6L6 18"/>', 2.2),
 
   // Dialog kinds
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),

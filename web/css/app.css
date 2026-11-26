@@ -438,3 +438,44 @@ button { font: inherit; color: inherit; }
 .route-svg .pin.on circle { fill: var(--accent); stroke: var(--accent-strong); }
 .route-svg .pin:focus-visible circle { stroke: var(--text); stroke-width: 3; }
 .route-svg .pin text { fill: #FFFFFF; font: 700 12px var(--font); pointer-events: none; user-select: none; }
+
+/* --- Accounts and Windows pages --- */
+.head-buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.accounts, .windows { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.accounts { max-height: 340px; overflow-y: auto; overflow-x: hidden; padding-right: 4px; }
+.accounts-empty, .windows-empty { color: var(--muted); font-size: 14px; }
+.accounts-empty[hidden], .windows-empty[hidden] { display: none; }
+.account, .window {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 56px;
+  flex: none;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--inset);
+}
+.account input[type=checkbox] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.avatar { position: relative; display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-strong); font-weight: 700; }
+.presence { position: absolute; right: -2px; bottom: -2px; width: 11px; height: 11px; border: 2px solid var(--inset); border-radius: 50%; background: var(--faint); }
+.presence.in-game { background: var(--good); }
+.presence.online { background: var(--accent-text); }
+.presence.studio { background: var(--warn); }
+.account-text, .window-text { flex: 1; min-width: 0; }
+.account-name, .window-name { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.account-sub, .window-sub { overflow: hidden; color: var(--faint); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.check { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--card); color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.check[hidden] { display: none; }
+.check.good { color: var(--good); }
+.check.bad { color: var(--bad); }
+.remove { display: grid; flex: none; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+.remove:hover { background: var(--hover); color: var(--bad); }
+.launch-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.launch-fields .textfield { width: 100%; }
+.launch-delay { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.launch-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+@container page (max-width: 640px) {
+  .launch-fields { grid-template-columns: minmax(0, 1fr); }
+}
