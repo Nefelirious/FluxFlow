@@ -42,7 +42,7 @@ partial class MainForm
     void OnPageMessage(string json)
     {
         if (_closing || !UiProtocol.TryParse(json, out UiIn msg) || msg.Type == "ready") return;   // ready: see OnPageReady
-        BeginInvoke(() => HandleMessage(msg));
+        Later(() => HandleMessage(msg));
     }
 
     /// <summary>
@@ -56,7 +56,7 @@ partial class MainForm
             if (!SettingsSchema.TryApply(_settings, msg.Name, msg.Value, out string error))
             {
                 _pusher.Reset();          // the same state again, so the control goes back to the real value
-                PushState();
+                PushStateSoon();          // now, or by the timer within 250 ms (well inside the page's 1.5 s)
                 SetStatus(error);
                 return;
             }
