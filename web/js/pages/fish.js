@@ -20,7 +20,7 @@ export function build(root) {
   });
   body.append(
     row('Reel with', segmented('fish.reelKey')),
-    row('Also cast', toggle('fish.autoCast')),
+    row('Also cast', toggle('fish.autoCast'), 'Presses the cast key whenever a prompt box like "Cast" is on screen, so only use it at your fishing spot.'),
     row('Cast with', segmented('fish.castKey')),
     row('Reaction lead', stepper('fish.lead', { suffix: ' ms' })),
     el('p', 'note', 'It ties itself to the first Roblox window you bring to the front after turning it on, and ignores ' +

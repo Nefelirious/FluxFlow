@@ -25,6 +25,7 @@ function afkCard() {
     help: 'Roblox kicks idle windows after about 20 minutes. This briefly focuses each window and presses a key.',
   });
   const key = row('Key', keyField('afk.key'));
+  key.hidden = true;   // only for Custom key; the first state shows it
   store.subscribe((state) => {
     const hidden = state.settings?.['afk.action'] !== 2;
     if (key.hidden !== hidden) key.hidden = hidden;
