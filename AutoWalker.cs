@@ -47,9 +47,6 @@ sealed class AutoWalker : IDisposable
     public bool Calibrated => _calibrated;
     public event Action<string>? Log;
 
-    const int Band0 = 120;      // the part of the 2560x1440 picture that is searched for monsters: y from Band0...
-    const int BandHeight = 1160; // ...to Band0 + BandHeight
-
     // Scan codes (keyboard positions): W, S, Space, and the two arrow keys (extended).
     const ushort ScanW = 0x11, ScanS = 0x1F, ScanSpace = 0x39, ScanLeft = 0x4B, ScanRight = 0x4D;
 
@@ -311,12 +308,10 @@ sealed class AutoWalker : IDisposable
 
     static List<MobFinder.Bar>? ReadBars(Rectangle client)
     {
-        double s = client.Height / (double)MinimapReader.RefHeight;
-        int y0 = (int)Math.Round(Band0 * s), h = (int)Math.Round(BandHeight * s);
-        PixFrame? shot = Grab(new Rectangle(client.X, client.Y + y0, client.Width, Math.Min(h, client.Height - y0)));
+        var (y0, h) = MobFinder.BandRows(client.Height);
+        PixFrame? shot = Grab(new Rectangle(client.X, client.Y + y0, client.Width, h));
         if (shot == null) return null;
-        PixFrame band = shot.Resize(MinimapReader.RefWidth, BandHeight);
-        return MobFinder.Find(band).Select(b => b with { TopY = b.TopY + Band0 }).ToList();
+        return MobFinder.Find(MobFinder.BandToRef(shot)).Select(b => b with { TopY = b.TopY + MobFinder.Band0 }).ToList();
     }
 
     // ------------------------------------------------------------------ route set-up

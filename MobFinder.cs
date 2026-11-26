@@ -23,10 +23,33 @@ static class MobFinder
     const int FullWidth = 130;      // width of the frame's top line when nothing covers it
     const int MinTopRun = 40;       // shortest piece of top line we trust (the name text or effects can cover parts)
 
-    // the frame is dark orange, or a lighter orange where the scene lights it up
-    static bool IsFrame(int r, int g, int b) =>
-        (r >= 84 && r <= 115 && g >= 32 && g <= 52 && b <= 8) || (r >= 150 && r <= 185 && g >= 85 && g <= 115 && b <= 20);
-    static bool IsFill(int r, int g, int b) => r >= 80 && g <= 20 && b <= 20;
+    // The bars are lit by the scene, so their brightness changes a lot: dark red in Purgatory's event light, bright orange
+    // next to a burning tree. Only the hue is checked. The frame is orange: green between 17% and 78% of red, almost no
+    // blue. The fill is red: green under a quarter of red.
+    static bool IsFrame(int r, int g, int b) => r >= 70 && b * 8 <= r + 8 && g * 100 >= r * 17 && g * 100 <= r * 78;
+    static bool IsFill(int r, int g, int b) => r >= 80 && g * 4 <= r && b * 5 <= r;
+    static float Orange(int r, int g) => r <= 0 ? 0f : g / (float)r;
+
+    /// <summary>
+    /// Is column x part of a bar whose top line is at row top and bottom line at row bottom? Both lines are frame-coloured
+    /// there and everything between them is clearly redder than the lines (the fill, or the dark empty part of a hurt
+    /// monster's bar). Fire and lava next to a bar are orange from top to bottom, so they fail this.
+    /// </summary>
+    static bool IsBarColumn(PixFrame f, int x, int top, int bottom)
+    {
+        f.Get(x, top, out int r, out int g, out int b);
+        if (!IsFrame(r, g, b)) return false;
+        float lines = Orange(r, g);
+        f.Get(x, bottom, out r, out g, out b);
+        if (!IsFrame(r, g, b)) return false;
+        lines = Math.Min(lines, Orange(r, g));
+        for (int y = top + 2; y <= bottom - 2; y++)
+        {
+            f.Get(x, y, out r, out g, out b);
+            if (r >= 40 && Orange(r, g) > lines - 0.08f) return false;
+        }
+        return true;
+    }
 
     // name text: cream ("Lv 62 Imp") or orange ("Lv 75 Demon Brute"); the dark red sky and the red bar fill are neither
     static bool IsCreamText(int r, int g, int b) => r >= 110 && g >= 85 && b >= 50 && r - b <= 115 && g - b >= 10 && r >= g;
@@ -72,6 +95,38 @@ static class MobFinder
         for (int x = left; x <= right; x++) { cream += creamIn[x]; orange += orangeIn[x]; }
         warm = orange > cream;
         return right - left + 1;
+    }
+
+    /// <summary>The part of the window that is searched for monsters, at the 2560x1440 scale: y from Band0 to Band0 + BandHeight.</summary>
+    public const int Band0 = 120, BandHeight = 1160;
+
+    /// <summary>The rows of a window this tall that hold the searched band (first row, number of rows), in the window's own pixels.</summary>
+    public static (int Y, int H) BandRows(int windowHeight)
+    {
+        double s = windowHeight / 1440.0;
+        int y0 = (int)Math.Round(Band0 * s), h = (int)Math.Round(BandHeight * s);
+        return (y0, Math.Min(h, windowHeight - y0));
+    }
+
+    /// <summary>Brings a picture of the band, grabbed from a window of any size, to the 2560 x BandHeight scale.</summary>
+    public static PixFrame BandToRef(PixFrame band)
+    {
+        // A window a pixel or two off 2560x1440 (Windows often gives 2560x1441) is only cropped: resizing by such a tiny
+        // factor shifts the rows by part of a pixel and smears the bars' 1-px frame lines into the rows next to them.
+        if (Math.Abs(band.W - 2560) <= 2560 / 100 && Math.Abs(band.H - BandHeight) <= BandHeight / 100)
+            return band.Crop(0, 0, 2560, BandHeight);
+        return band.Resize(2560, BandHeight);
+    }
+
+    /// <summary>
+    /// Finds the bars in a picture of the whole game window, the same way auto-walk does (only the band is searched).
+    /// TopY is in window coordinates at the 1440 scale.
+    /// </summary>
+    public static List<Bar> FindInWindow(PixFrame window)
+    {
+        var (y0, h) = BandRows(window.H);
+        PixFrame band = BandToRef(window.Crop(0, y0, window.W, h));
+        return Find(band).Select(b => b with { TopY = b.TopY + Band0 }).ToList();
     }
 
     public static List<Bar> Find(PixFrame f)
@@ -126,39 +181,48 @@ static class MobFinder
                 i = j;
                 if (topCount < MinTopRun) continue;
 
-                int lo = Math.Max(0, x0 - 6), hi = Math.Min(f.W - 1, x0 + FullWidth + 16);
+                int lo = Math.Max(0, x0 - 6), hi = Math.Min(f.W - 1, Math.Max(x1 + 6, x0 + FullWidth + 16));
 
                 // bottom line: the same frame colour, 14 px lower (13 to 15 allowed)
-                int bottom = 0, bx0 = int.MaxValue, bx1 = -1;
-                for (int by = y + FrameHeight - 1; by <= y + FrameHeight + 1 && bottom < 25; by++)
+                int bottom = 0, by = -1;
+                for (int yy = y + FrameHeight - 1; yy <= y + FrameHeight + 1 && yy < f.H; yy++)
                 {
-                    int count = 0, mn = int.MaxValue, mx = -1;
+                    int count = 0;
                     for (int x = lo; x <= hi; x++)
                     {
-                        f.Get(x, by, out int r, out int g, out int b);
-                        if (!IsFrame(r, g, b)) continue;
-                        count++;
-                        if (x < mn) mn = x;
-                        if (x > mx) mx = x;
+                        f.Get(x, yy, out int r, out int g, out int b);
+                        if (IsFrame(r, g, b)) count++;
                     }
-                    if (count > bottom) { bottom = count; bx0 = mn; bx1 = mx; }
+                    if (count > bottom) { bottom = count; by = yy; }
                 }
                 if (bottom < 25) continue;
 
-                // red fill between the lines
-                int fill = 0, fx0 = int.MaxValue, fx1 = -1;
-                for (int fy = y + 2; fy <= y + FrameHeight - 2; fy++)
-                    for (int x = lo; x <= hi; x++)
+                // the bar's ends: the outermost columns that look like a bar from top to bottom
+                int left = -1, right = -1, columns = 0;
+                for (int x = lo; x <= hi; x++)
+                {
+                    if (!IsBarColumn(f, x, y, by)) continue;
+                    columns++;
+                    if (left < 0) left = x;
+                    right = x;
+                }
+                if (columns < 40 || right - left + 1 < 60 || right - left + 1 > FullWidth + 14) continue;
+
+                // red fill between the lines, and how far it reaches (the health left)
+                int fill = 0, fx1 = left - 1;
+                for (int x = left; x <= right; x++)
+                {
+                    int inColumn = 0;
+                    for (int fy = y + 2; fy <= by - 2; fy++)
                     {
                         f.Get(x, fy, out int r, out int g, out int b);
-                        if (!IsFill(r, g, b)) continue;
-                        fill++;
-                        if (x < fx0) fx0 = x;
-                        if (x > fx1) fx1 = x;
+                        if (IsFill(r, g, b)) inColumn++;
                     }
-                if (fill < 120) continue;
+                    fill += inColumn;
+                    if (inColumn >= 4) fx1 = x;
+                }
+                if (fill < 80) continue;
 
-                int left = Math.Min(Math.Min(x0, bx0), fx0), right = Math.Max(Math.Max(x1, bx1), fx1);
                 float center = (left + right) / 2f;
                 // already have this bar (a thick frame line shows on two rows)?
                 bool dup = false;

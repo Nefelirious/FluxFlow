@@ -170,6 +170,44 @@ static class T
 
         Check(MobFinder.Find(new PixFrame(2560, 1440)).Count == 0, "blank picture has no bars");
 
+        // A window a pixel or two off 2560x1440 is not resized: resizing by such a tiny factor smears the bars' 1-px lines.
+        var tall = new PixFrame(2560, 1161);
+        for (int x = 100; x < 230; x++) tall.Set(x, 600, 97, 25, 0);
+        var refBand = MobFinder.BandToRef(tall);
+        refBand.Get(150, 600, out int lr, out int lg, out int lb);
+        Check(refBand.W == 2560 && refBand.H == MobFinder.BandHeight && lr == 97 && lg == 25 && lb == 0,
+            "a band from a 2560x1441 window keeps its 1-px lines", $"{refBand.W}x{refBand.H} rgb {lr},{lg},{lb}");
+
+        // Purgatory in the red event light (F9 snapshots from the game, window 2560x1441, with the fishing search boxes
+        // drawn on). The bars are darker and redder here, or bright orange next to a burning tree. Every bar a person can
+        // see must be found, and nothing else (lava, fire trees, the player's own title).
+        var purgatory = new (string pic, (float x, float y)[] bars)[] {
+            ("pg1", Array.Empty<(float, float)>()),                                                // standing in lava, no monster
+            ("pg2", new[] { (1216.5f, 512f) }),                                                     // a Demon Brute straight ahead
+            ("pg3", Array.Empty<(float, float)>()),                                                // no monster
+            ("pg4", new[] { (1407.5f, 596f), (1600f, 625f), (1724.5f, 545f), (1278f, 740f) }),     // 2 Imps, a Brute, a Hellhound
+            ("pg5", new[] { (482f, 513f), (540f, 579f), (1598.5f, 639f), (1986.5f, 621f) }),       // Brute by a fire, Knight, 2 Imps
+            ("pg6", new[] { (289.5f, 566f) }),                                                      // a Brute far left
+        };
+        foreach (var (pic, want2) in purgatory)
+        {
+            var found = MobFinder.FindInWindow(Load(pic));
+            string got = string.Join(" ", found.Select(b => $"({b.CenterX:0},{b.TopY:0})"));
+            foreach (var (x, y) in want2)
+                Check(found.Any(b => Math.Abs(b.CenterX - x) <= 10 && Math.Abs(b.TopY - y) <= 3), $"{pic}: bar at ({x},{y}) found", got);
+            Check(found.Count == want2.Length, $"{pic}: {want2.Length} bar(s) and nothing else", got);
+        }
+
+        // ...and they read the same as in daylight: health left, and the name's width and colour (for smart hunting)
+        var pg4 = MobFinder.FindInWindow(Load("pg4"));
+        MobFinder.Bar At(List<MobFinder.Bar> l, float x, float y) => l.FirstOrDefault(b => Math.Abs(b.CenterX - x) <= 10 && Math.Abs(b.TopY - y) <= 3);
+        var brute = At(pg4, 1724.5f, 545f);
+        var imp = At(pg4, 1407.5f, 596f);
+        Check(Math.Abs(brute.Hp - 0.64f) <= 0.05f, "pg4: the hurt Brute's bar reads about 64% (10288 / 16000)", brute.Hp.ToString("0.00"));
+        Check(imp.Hp >= 0.95f, "pg4: the Imp's bar reads full", imp.Hp.ToString("0.00"));
+        Check(Math.Abs(imp.LabelWidth - 57) <= 3 && !imp.LabelWarm, "pg4: Imp label about 57 px and cream, as in daylight", $"{imp.LabelWidth} px, warm {imp.LabelWarm}");
+        Check(Math.Abs(brute.LabelWidth - 106) <= 3 && brute.LabelWarm, "pg4: Brute label about 106 px and orange, as in daylight", $"{brute.LabelWidth} px, warm {brute.LabelWarm}");
+
         // The name label above each bar tells monster types apart: its width and its colour.
         foreach (var (x, y, w, warm, name) in new[] { (1342.5f, 550f, 57, false, "Imp"), (1915.5f, 600f, 57, false, "Imp"),
                                                      (1366.5f, 635f, 57, false, "Imp"), (806.5f, 473f, 106, true, "Demon Brute") })
