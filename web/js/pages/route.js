@@ -2,11 +2,11 @@
 import { act } from '../bridge.js';
 import { store } from '../store.js';
 import { compact } from '../format.js';
-import { button, card, el, pageHeader, row, textField } from '../ui.js';
+import { button, card, el, pageHeader, textField } from '../ui.js';
 
+// The svg is drawn in real pixels (its viewBox is the size it is shown at), so pins, lines and numbers keep their size
+// at every window width; only the positions are fitted to the box. The box's height is fixed in the css.
 const SVG = 'http://www.w3.org/2000/svg';
-const W = 640;          // the map's drawing area; the svg scales to the card's width
-const H = 360;
 const PAD = 26;         // space kept free around the outermost marker, as in V1.5
 const PIN_R = 11;       // a 22 px circle
 const RING_R = 8;
@@ -45,9 +45,18 @@ export function build(root) {
   );
 
   const map = routeMap();
+  // Saved routes and the name share one line, so the whole map fits in a 700 px high window.
+  slots.el.setAttribute('aria-label', 'Saved routes');
+  const name = textField('route.name');
+  name.querySelector('input').setAttribute('aria-label', 'Name of this route');
+  const top = el('div', 'route-top');
+  const slotsBox = el('div', 'route-field');
+  slotsBox.append(el('span', 'route-cap', 'Saved routes'), slots.el);
+  const nameBox = el('div', 'route-field grow');
+  nameBox.append(el('span', 'route-cap', 'Name'), name);
+  top.append(slotsBox, nameBox);
   body.append(
-    row('Saved routes', slots.el),
-    row('Name of this route', textField('route.name')),
+    top,
     statsRow,
     buttons,
     map.el,
@@ -102,13 +111,16 @@ function routeMap() {
   const root = el('div', 'route-map');
   root.id = 'route-map';
   const empty = el('p', 'route-empty', EMPTY);
-  const canvas = svg('svg', { viewBox: `0 0 ${W} ${H}`, class: 'route-svg', role: 'group', 'aria-label': 'Route map' });
+  const canvas = svg('svg', { class: 'route-svg', role: 'group', 'aria-label': 'Route map' });
   const lines = svg('g');
   const ring = svg('circle', { class: 'scan', r: RING_R });
   const pinsLayer = svg('g');
   canvas.append(lines, ring, pinsLayer);
   root.append(empty, canvas);
 
+  let W = 0;
+  let H = 0;
+  let last = null;
   let layout = '';   // where the markers and the scan point are; the pin elements are only rebuilt when this changes
   let pins = [];
 
@@ -138,15 +150,29 @@ function routeMap() {
     return g;
   }
 
-  return {
+  // Measures the box: the viewBox follows it, and the map is drawn again (the fit depends on the size).
+  const observer = new ResizeObserver(() => {
+    const box = root.getBoundingClientRect();
+    const w = Math.round(box.width), h = Math.round(box.height);
+    if (w === W && h === H) return;
+    W = w;
+    H = h;
+    canvas.setAttribute('viewBox', `0 0 ${W} ${H}`);
+    if (last) api.set(last);
+  });
+  observer.observe(root);
+
+  const api = {
     el: root,
     set(r) {
+      last = r;
       const has = r.pins.length > 0;
       empty.hidden = has;
       canvas.hidden = !has;
       if (!has) { layout = ''; pins = []; pinsLayer.replaceChildren(); lines.replaceChildren(); ring.setAttribute('visibility', 'hidden'); return; }
 
-      const now = JSON.stringify([r.pins, r.scan]);
+      if (!W || !H) return;   // not laid out yet: the observer draws it when the size is known
+      const now = JSON.stringify([r.pins, r.scan, W, H]);
       const f = fit(r.scan ? [...r.pins, r.scan] : r.pins);
       const at = (p) => [p.x * f.scale + f.ox, p.y * f.scale + f.oy];
       if (now !== layout) {
@@ -186,4 +212,5 @@ function routeMap() {
       });
     },
   };
+  return api;
 }

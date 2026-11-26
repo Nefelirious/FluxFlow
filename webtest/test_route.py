@@ -18,3 +18,9 @@ def test_a_refused_name_goes_back_to_the_apps_after_enter(app):
     a.fill_without_leaving(f, 'Mine'); a.press(f, 'Enter')
     assert a.sent[-1] == {'t': 'set', 'name': 'route.name', 'value': 'Mine'}
     a.push_scenario('idle'); assert a.value(f) == 'Route 1'
+def test_pins_are_22_px_and_the_map_height_is_capped(app):
+    for size in [(1000, 700), (880, 640)]:
+        a = app.open('busy', size=size); a.goto('route')
+        boxes = a.page.locator('#route-map .pin circle').evaluate_all('els => els.map(e => e.getBoundingClientRect().width)')
+        assert len(boxes) == 6 and all(abs(w - 22) <= 1 for w in boxes), boxes
+        assert a.page.locator('#route-map').bounding_box()['height'] <= 320
