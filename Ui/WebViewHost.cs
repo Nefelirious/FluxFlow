@@ -19,13 +19,21 @@ namespace FluxFlow;
 ///  - WebView2 is only used on the UI thread (the thread that made the parent window). Its events come there too,
 ///    and Post and SetBackground move themselves there when they are called from another thread.
 ///  - If the page crashes it is loaded again; if the whole browser crashes, a new control takes its place. The tools
-///    keep running meanwhile, and the page gets everything again when it sends "ready".
+///    keep running meanwhile, and the page gets everything again when it sends "ready". It recovers at most 3 times
+///    in a row without a "ready" in between; at the next crash it stops trying (no endless crash loop next to Roblox)
+///    and Failed says so.
+///  - The page's browser profile keeps no typed form entries or passwords (the Discord webhook is typed there), and
+///    things dropped on the window are ignored.
 /// </summary>
 sealed class WebViewHost : IDisposable
 {
     const string Home = NavPolicy.Origin + "/";
     const string DarkAttribute = "data-theme=\"dark\"";   // exactly as written in web/index.html
-    const int RecreateTries = 3;
+    const string DownloadPage = "https://developer.microsoft.com/microsoft-edge/webview2/";
+    const int RecreateTries = 3;    // tries to start a new browser after the old one died
+    const int MaxRecoveries = 3;    // crash recoveries allowed in a row before giving up
+    const string Advice = " Your tools keep running. Restart FluxFlow to get the window back; if it happens again, " +
+                          "reinstall the Microsoft Edge WebView2 Runtime: " + DownloadPage;
 
     // The embedded web files by their "web/..." name, read once.
     static readonly Dictionary<string, string> Files =
@@ -39,13 +47,29 @@ sealed class WebViewHost : IDisposable
     CoreWebView2? _core;             // the running browser whose events we listen to; null while (re)starting
     Color _background = Color.FromArgb(0x0B, 0x0C, 0x10);   // the dark theme's background until told otherwise
     bool _ready;                     // the current page sent "ready" and no new page has started loading since
+    int _recoveries;                 // crash recoveries since our page last sent "ready"
+    bool _gaveUp;                    // recovery stopped and Failed was raised; cleared if our page comes back
     bool _started, _recreating, _disposed;
 
-    /// <summary>Every message from our page, as JSON text. The "ready" message comes here too (after PageReady).</summary>
+    /// <summary>
+    /// Every message from our page, as JSON text. The "ready" message comes here too (after PageReady).
+    /// Handlers run inside WebView2's event: keep them quick, and put slow or modal work (a MessageBox, a file
+    /// picker, an await on the user) on a later turn of the message loop, e.g. with BeginInvoke.
+    /// </summary>
     public event Action<string>? Message;
 
-    /// <summary>The page sent {"t":"ready"}: it is listening now. Comes again after every reload or crash.</summary>
+    /// <summary>
+    /// The page sent {"t":"ready"}: it is listening now. Comes again after every reload or crash.
+    /// Handlers run inside WebView2's event, like Message's: keep them quick (posting init and state is fine).
+    /// </summary>
     public event Action? PageReady;
+
+    /// <summary>
+    /// The window's page stopped working and recovery gave up (it kept crashing, or its browser couldn't start again):
+    /// a short sentence to show the user. Raised once, on the UI thread and outside WebView2's events; again only if
+    /// the page comes back and later fails again. The tools are not affected.
+    /// </summary>
+    public event Action<string>? Failed;
 
     /// <summary>
     /// The theme index.html is served with ("dark" or "light"; anything else is dark), so the first paint already has
@@ -74,7 +98,7 @@ sealed class WebViewHost : IDisposable
         }
         return "FluxFlow needs the Microsoft Edge WebView2 Runtime to show its window, and it is not installed on this PC.\n\n" +
                "Download it for free from Microsoft (the \"Evergreen Bootstrapper\" is the easy one):\n" +
-               "https://developer.microsoft.com/microsoft-edge/webview2/\n\n" +
+               DownloadPage + "\n\n" +
                "Then start FluxFlow again.";
     }
 
@@ -125,6 +149,7 @@ sealed class WebViewHost : IDisposable
         Unhook();
         Message = null;
         PageReady = null;
+        Failed = null;
         if (!_parent.IsDisposed) _parent.Controls.Remove(_web);
         Quietly(_web.Dispose);   // its browser may have died just now
     }
@@ -162,6 +187,9 @@ sealed class WebViewHost : IDisposable
             return;   // closed or replaced while it was starting: nothing to report
         }
         if (Stale(web)) return;
+        // A file or link dropped on the window does nothing (set once the browser runs, so an old Runtime that lacks
+        // the setting can't break the start).
+        Optional(() => web.AllowExternalDrop = false);
         _env = env;
         Hook(web.CoreWebView2);
         web.CoreWebView2.Navigate(Home);
@@ -172,7 +200,7 @@ sealed class WebViewHost : IDisposable
 
     /// <summary>
     /// The browser process died, which leaves the control unusable: put a new control in its place and open the page
-    /// again. A few tries, a little apart; if it still fails, the error is reported like any other (the tools keep running).
+    /// again. A few tries, a little apart; if it still can't start, give up and say so through Failed.
     /// </summary>
     async Task RecreateAsync()
     {
@@ -197,7 +225,7 @@ sealed class WebViewHost : IDisposable
         }
         catch (Exception ex)
         {
-            Rethrow(ex);
+            GiveUp($"FluxFlow's window crashed and its browser couldn't be started again ({ex.Message}).{Advice}");
         }
         finally
         {
@@ -227,6 +255,9 @@ sealed class WebViewHost : IDisposable
         s.AreBrowserAcceleratorKeysEnabled = dev;   // Ctrl+F, Ctrl+P, F5, F12 and the like
         s.IsStatusBarEnabled = false;
         s.IsZoomControlEnabled = false;
+        // Never keep what is typed into the page (the Discord webhook is typed there) in the browser profile on disk.
+        Optional(() => s.IsGeneralAutofillEnabled = false);
+        Optional(() => s.IsPasswordAutosaveEnabled = false);
 
         // Known before the first handler goes on, so Unhook can take them all off even if this stops halfway
         // (the browser dying right now). Nothing can be raised while this runs: events wait for the message loop.
@@ -348,6 +379,8 @@ sealed class WebViewHost : IDisposable
         if (UiProtocol.TryParse(json, out UiIn msg) && msg.Type == "ready")
         {
             _ready = true;
+            _recoveries = 0;    // the page works again, so earlier crashes don't count any more
+            _gaveUp = false;
             Raise(() => PageReady?.Invoke());
         }
         Raise(() => Message?.Invoke(json));
@@ -361,6 +394,7 @@ sealed class WebViewHost : IDisposable
                 // The page's process died. WebView2 has started a new one (showing an error page): load ours again.
                 // Not from inside this event, while WebView2 is still reporting the failure.
                 _ready = false;
+                if (!MayRecover()) break;
                 Later(() =>
                 {
                     CoreWebView2? core = _core;
@@ -370,10 +404,32 @@ sealed class WebViewHost : IDisposable
             case CoreWebView2ProcessFailedKind.BrowserProcessExited:
                 // The whole browser died and this control can't be used again: put a new one in its place.
                 _ready = false;
+                if (!MayRecover()) break;
                 Later(() => _ = RecreateAsync());
                 break;
             // GPU, utility and helper processes come back by themselves, and an unresponsive page may recover.
         }
+    }
+
+    /// <summary>
+    /// Counts one more crash recovery (page reload or new browser). False once there have been more than MaxRecoveries
+    /// since our page last sent "ready": then it gives up (Failed, once) instead of crashing and restarting forever.
+    /// </summary>
+    bool MayRecover()
+    {
+        if (_gaveUp) return false;
+        if (++_recoveries <= MaxRecoveries) return true;
+        GiveUp($"FluxFlow's window keeps crashing, so FluxFlow stopped reloading it.{Advice}");
+        return false;
+    }
+
+    /// <summary>Stops recovering and tells the app once, a moment later (outside WebView2's events).</summary>
+    void GiveUp(string text)
+    {
+        if (_gaveUp) return;
+        _gaveUp = true;
+        _ready = false;
+        Later(() => Failed?.Invoke(text));
     }
 
     // ------------------------------------------------------------------ helpers
@@ -432,6 +488,19 @@ sealed class WebViewHost : IDisposable
         catch (InvalidOperationException)
         {
             // The window is closing.
+        }
+    }
+
+    /// <summary>Sets something an older WebView2 Runtime may not have; there it is skipped (the window works without it).</summary>
+    static void Optional(Action set)
+    {
+        try
+        {
+            set();
+        }
+        catch (NotImplementedException)
+        {
+            // This Runtime doesn't know the setting.
         }
     }
 
