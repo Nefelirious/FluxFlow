@@ -176,5 +176,33 @@ static class BrainTests
             double moved = Math.Sqrt(Math.Pow(brain.Pos!.Value.X - before.X, 2) + Math.Pow(brain.Pos!.Value.Y - before.Y, 2));
             T.Check(moved < 4, "after a pause (window not in front) it does not imagine it kept walking", $"position jumped {moved:0} px");
         }
+
+        // 11 -------------------------------------------------------------- lava on the way between two stops
+        foreach (var (pool, what) in new[] { (new RectangleF(111, 11, 18, 18), "a lava pool"), (new RectangleF(95, 12, 50, 14), "a wide lava strip") })
+        {
+            var (map, sim) = Course();
+            sim.X = 90; sim.Y = -20;
+            sim.Lava.Add(pool);                    // right across the straight line from B (90,-20) to C (150,60)
+            map.Route.AddRange(new[] { 1, 2 });
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 0.5, AttackAtStops = false });
+            int entriesAfterLap2 = -1;
+            sim.OnTick = (b, dt) => { if (b.Laps >= 2 && entriesAfterLap2 < 0) entriesAfterLap2 = sim.LavaEntries; };
+            sim.Run(brain, 900, () => brain.Laps >= 6);
+            int late = entriesAfterLap2 < 0 ? -1 : sim.LavaEntries - entriesAfterLap2;
+            T.Check(brain.Laps >= 6, $"{what}: still walks the route (6 laps)", $"laps={brain.Laps} t={sim.Now:0} at ({sim.X:0},{sim.Y:0}) {brain.Status}");
+            T.Check(late == 0, $"{what}: after two laps it goes around and never steps in again", $"{late} more time(s), {sim.LavaEntries} in all");
+            T.Check(sim.LavaEntries == 0 || sim.LavaSeconds / sim.LavaEntries < 1.2, $"{what}: gets out quickly each time",
+                $"{sim.LavaSeconds:0.0} s in lava over {sim.LavaEntries} time(s)");
+        }
+        {
+            // no route and no map position: it can only back out and turn away
+            var sim = new WalkSim { X = 0, Y = 0, Heading = 90 };
+            sim.Lava.Add(new RectangleF(10, -30, 30, 60));
+            var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true });
+            sim.Run(brain, 90);
+            T.Check(sim.LavaEntries > 0 && sim.LavaSeconds / sim.LavaEntries < 1.2, "without a route it still backs straight out of lava",
+                $"{sim.LavaSeconds:0.0} s in lava over {sim.LavaEntries} time(s)");
+            T.Check(brain.LavaHits == sim.LavaEntries, "it counts each time it walked into lava", $"{brain.LavaHits} counted, {sim.LavaEntries} real");
+        }
     }
 }

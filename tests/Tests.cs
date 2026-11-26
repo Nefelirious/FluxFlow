@@ -40,6 +40,7 @@ static class T
         foreach (var (name, fn) in new (string, Action)[] {
             ("minimap", MinimapTests),
             ("mobs", MobTests),
+            ("lava", LavaTests),
             ("scaled", ScaledTests),
             ("route", RouteTests.Run),
             ("brain", BrainTests.Run),
@@ -153,6 +154,25 @@ static class T
             var bars = MobFinder.Find(band);
             Console.WriteLine($"  info  {name}: {bars.Count} of 4 monster bars found after a plain resize");
         }
+    }
+
+    // ------------------------------------------------------------------------------------------------ lava warning
+    static void LavaTests()
+    {
+        Check(LavaBanner.AreaIn(new Size(2560, 1441)) == new Rectangle(960, 80, 640, 160), "warning area in a 2560x1441 window",
+            LavaBanner.AreaIn(new Size(2560, 1441)).ToString());
+        Check(LavaBanner.AreaIn(new Size(1920, 1080)) == new Rectangle(720, 60, 480, 120), "warning area scales and stays centred",
+            LavaBanner.AreaIn(new Size(1920, 1080)).ToString());
+
+        var pg1 = Load("pg1");
+        Check(LavaBanner.SeenInWindow(pg1), "pg1: 'The lava burns!' is seen");
+        foreach (string pic in new[] { "pg2", "pg3", "pg4", "pg5", "pg6", "s4", "s6" })
+            Check(!LavaBanner.SeenInWindow(Load(pic)), $"{pic}: no lava warning (pg6 has the Cerberus warning)");
+
+        // The same box with other words under the title is some other warning, not lava.
+        for (int y = 163; y <= 179; y++)
+            for (int x = 1065; x <= 1495; x++) pg1.Set(x, y, 0x95, 0x28, 0x34);
+        Check(!LavaBanner.SeenInWindow(pg1), "the same warning box with other words is not taken for lava");
     }
 
     // ------------------------------------------------------------------------------------------------ mobs

@@ -160,6 +160,7 @@ sealed class AutoWalker : IDisposable
                         obs.Heading = mini.HeadingDeg;
                         obs.PinOffsets = mini.Pins.Select(p => new PointF(p.X - MinimapReader.Center.X, p.Y - MinimapReader.Center.Y)).ToList();
                     }
+                    obs.InLava = ReadLava(client);
                     if (Hunt && tick % 2 == 0)
                     {
                         lastBars = ReadBars(client);
@@ -205,7 +206,7 @@ sealed class AutoWalker : IDisposable
                     else _pauseReason = bad ? cmd.Status : "";
                     if (!bad && !stuckLoop) Interlocked.Exchange(ref _lastActivityTicks, DateTime.UtcNow.Ticks);
 
-                    if (cmd.Status != lastStatus && (bad || cmd.Status.StartsWith("Reached") || cmd.Status.StartsWith("Stuck") || cmd.Status.StartsWith("Testing")))
+                    if (cmd.Status != lastStatus && (bad || cmd.Status.StartsWith("Reached") || cmd.Status.StartsWith("Stuck") || cmd.Status.StartsWith("Lava") || cmd.Status.StartsWith("Testing")))
                         Log?.Invoke("Auto-walk: " + cmd.Status);
                     lastStatus = cmd.Status;
 
@@ -314,6 +315,14 @@ sealed class AutoWalker : IDisposable
         return MobFinder.Find(MobFinder.BandToRef(shot)).Select(b => b with { TopY = b.TopY + MobFinder.Band0 }).ToList();
     }
 
+    /// <summary>Is the game's "The lava burns!" warning on screen?</summary>
+    static bool ReadLava(Rectangle client)
+    {
+        Rectangle a = LavaBanner.AreaIn(client.Size);
+        PixFrame? shot = Grab(new Rectangle(client.X + a.X, client.Y + a.Y, a.Width, a.Height));
+        return shot != null && LavaBanner.Seen(LavaBanner.ToRef(shot));
+    }
+
     // ------------------------------------------------------------------ route set-up
 
     /// <summary>
@@ -410,8 +419,9 @@ sealed class AutoWalker : IDisposable
             List<MobFinder.Bar>? bars = ReadBars(client);
             if (bars != null)
             {
-                text += $"\r\n  monster bars: {bars.Count}" + string.Concat(bars.Select(b => $" ({b.CenterX:0},{b.TopY:0} hp {b.Hp:P0})"));
+                text += $"\r\n  monster bars: {bars.Count}" + string.Concat(bars.Select(b => $" ({b.CenterX:0},{b.TopY:0} hp {b.Hp:P0} name {b.LabelWidth} px{(b.LabelWarm ? " orange" : "")})"));
             }
+            text += $"\r\n  lava warning: {(ReadLava(client) ? "SEEN" : "not seen")}";
 
             File.WriteAllText(Path.Combine(dir, $"walk-{stamp}.txt"), text);
             return $"Walk debug saved in {dir}.";

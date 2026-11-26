@@ -17,6 +17,10 @@ sealed class WalkSim
     public List<PointF> Pins = new();            // map pins in the map frame
     public List<RectangleF> Walls = new();       // solid blocks
     public List<RectangleF> LowBlocks = new();   // can be jumped over
+    public List<RectangleF> Lava = new();        // hurts while standing in it (the game shows a warning)
+    public double LavaSeconds; public int LavaEntries;
+    bool wasInLava;
+    public bool InLava => Lava.Any(r => r.Contains((float)X, (float)Y));
     public List<(double x, double y, double hp, double respawnAt)> Mobs = new();
     public List<(int Label, bool Warm, long Xp, double Tough)> MobKinds = new();   // per monster (same index); missing = plain
     public long Xp;
@@ -48,6 +52,7 @@ sealed class WalkSim
             }
         o.PinOffsets = offs;
         o.Bars = VisibleBars();
+        o.InLava = InLava;
         return o;
     }
 
@@ -119,6 +124,10 @@ sealed class WalkSim
             }
             if (!hit) GateClicksOutOfRange++;
         }
+        bool lava = InLava;
+        if (lava) LavaSeconds += dt;
+        if (lava && !wasInLava) LavaEntries++;
+        wasInLava = lava;
         Now += dt;
         for (int i = 0; i < Mobs.Count; i++)
             if (Mobs[i].hp <= 0 && Now >= Mobs[i].respawnAt)

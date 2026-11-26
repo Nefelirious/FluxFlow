@@ -13,7 +13,7 @@
 
   <ItemGroup>
     <Using Include="System.Drawing" />
-    <Compile Include="../Pix.cs;../MinimapReader.cs;../MobFinder.cs;../RouteMap.cs;../WalkBrain.cs;../XpTracker.cs;../RouteStore.cs;../ProgressReport.cs;../RobloxLog.cs;../RejoinBrain.cs;../Presence.cs;../UpdateCheck.cs;../MobBook.cs;../Settings.cs;../AppPaths.cs;../Ui/KeyNames.cs;../Ui/SettingsSchema.cs;../Ui/UiState.cs;../Ui/UiProtocol.cs;../Ui/UiActions.cs;../Ui/StatePusher.cs;../Ui/DialogBroker.cs;../Ui/NavPolicy.cs;../Ui/WebAssets.cs" Link="App/%(Filename)%(Extension)" />
+    <Compile Include="../Pix.cs;../MinimapReader.cs;../MobFinder.cs;../LavaBanner.cs;../RouteMap.cs;../WalkBrain.cs;../XpTracker.cs;../RouteStore.cs;../ProgressReport.cs;../RobloxLog.cs;../RejoinBrain.cs;../Presence.cs;../UpdateCheck.cs;../MobBook.cs;../Settings.cs;../AppPaths.cs;../Ui/KeyNames.cs;../Ui/SettingsSchema.cs;../Ui/UiState.cs;../Ui/UiProtocol.cs;../Ui/UiActions.cs;../Ui/StatePusher.cs;../Ui/DialogBroker.cs;../Ui/NavPolicy.cs;../Ui/WebAssets.cs" Link="App/%(Filename)%(Extension)" />
     <None Include="data/*.raw.gz" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="System.Drawing.Common" Version="8.0.*" />
   </ItemGroup>

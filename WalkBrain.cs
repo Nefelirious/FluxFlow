@@ -17,6 +17,8 @@ namespace FluxFlow;
 ///    is closer). It turns to put the monster ahead, walks up to it and opens the attack gate when it is close.
 ///    A monster behind the player shows low on the screen; it turns around until the monster is in front.
 ///    Without monsters in sight it follows the route, or with no route it looks around and wanders.
+///  - Lava: when the game says "The lava burns!" it walks straight back out the way it came, and remembers where on the
+///    map that was. The route then goes around the places it remembers (it learns the edge of a pool over a few laps).
 /// </summary>
 sealed class WalkBrain
 {
@@ -44,6 +46,7 @@ sealed class WalkBrain
         public double Heading;                // degrees, 0 = north, clockwise
         public IReadOnlyList<PointF> PinOffsets = Array.Empty<PointF>();   // map pins as offsets from the player
         public IReadOnlyList<MobFinder.Bar>? Bars;                         // null = the screen was not looked at this tick
+        public bool InLava;                   // the game's "The lava burns!" warning is on screen (see LavaBanner)
     }
 
     public sealed class Cmd
@@ -63,6 +66,7 @@ sealed class WalkBrain
     public bool TargetSeen;
     public MobFinder.Bar? Target => TargetSeen ? target : null;   // the monster picked from what is on screen
     public MobFinder.Bar? Chasing;            // the monster we went after this step (null = not hunting this step)
+    public int LavaHits;                      // how many times it walked into lava
 
     /// <summary>Screen pixels until a monster is in reach (0 = in reach). One behind us still needs turning to.</summary>
     public float DistToReach(MobFinder.Bar b) => b.TopY > 900 ? 100f : Math.Max(0f, s.StopBarY - 120 - b.TopY);
@@ -109,6 +113,15 @@ sealed class WalkBrain
 
     // wandering
     int wanderPhase, wanderTicks;
+
+    // lava: places on the route map where it walked into lava, and which way round it went (+1 / -1, 0 = not decided)
+    sealed class LavaSpot { public PointF P; public int Side; }
+    readonly List<LavaSpot> lava = new();
+    const double LavaClear = 6;               // stay this far (minimap px) from a remembered lava place
+    bool wasInLava;
+    int lavaBacks, lavaTurnSide = 1, detourSide;
+    double noChaseUntil = -100;
+    readonly Queue<(double t, PointF p)> recentPos = new();
 
     sealed record Phase(int Ticks, bool Fwd, bool Back, bool Jump, int TurnMsPerTick, string Name);
 
@@ -184,10 +197,22 @@ sealed class WalkBrain
 
         // ---- 2. where are we on the route map
         UpdatePosition(o, dt);
+        if (Pos.HasValue && !Lost)
+        {
+            recentPos.Enqueue((now, Pos.Value));
+            while (recentPos.Count > 0 && now - recentPos.Peek().t > 1.0) recentPos.Dequeue();
+        }
+        else recentPos.Clear();
+
+        bool chasing = s.Hunt && TargetSeen && target != null && now >= noChaseUntil;
+        bool haveRoute = s.Map != null && s.Map.Route.Count > 0;
+
+        // ---- lava: the game's warning is on screen. Back out (again, if one go was not enough).
+        if (o.InLava && !wasInLava) MeetLava(haveRoute);
+        else if (o.InLava && curPhase == null && recovery.Count == 0 && lavaBacks < 3) BackOutOfLava(haveRoute);
+        wasInLava = o.InLava;
 
         // ---- 3. what to do
-        bool chasing = s.Hunt && TargetSeen && target != null;
-        bool haveRoute = s.Map != null && s.Map.Route.Count > 0;
 
         if (curPhase == null && recovery.Count > 0)
         {
@@ -197,7 +222,7 @@ sealed class WalkBrain
         if (curPhase != null)
         {
             DoPhase(cmd, curPhase);
-            cmd.Status = Status = "Stuck: " + curPhase.Name;
+            cmd.Status = Status = (curPhase.Name.Contains("lava") ? "Lava! " : "Stuck: ") + curPhase.Name;
             if (--phaseLeft <= 0) curPhase = null;
         }
         else if (chasing)
@@ -372,9 +397,91 @@ sealed class WalkBrain
             return;
         }
 
-        double desired = Norm(Math.Atan2(dx, -dy) * 180 / Math.PI);
+        PointF aim = AroundLava(pos, target);
+        double desired = Norm(Math.Atan2(aim.X - pos.X, -(aim.Y - pos.Y)) * 180 / Math.PI);
         SteerTo(cmd, desired, 30);
-        cmd.Status = Status = $"Walking to stop {WaypointIndex + 1} of {map.Route.Count} ({dist:0} px away)";
+        cmd.Status = Status = $"Walking to stop {WaypointIndex + 1} of {map.Route.Count} ({dist:0} px away)" + (detourSide != 0 ? ", around lava" : "");
+    }
+
+    // ------------------------------------------------------------------ lava
+    void MeetLava(bool haveRoute)
+    {
+        LavaHits++;
+        lavaBacks = 0;
+        noChaseUntil = now + 5;     // a monster standing in the lava is not worth it
+        if (Pos.HasValue && !Lost)
+        {
+            // the lava is where we are and goes on ahead (the way we were walking)
+            PointF p = Pos.Value;
+            double ux, uy;
+            PointF from = recentPos.Count > 0 ? recentPos.Peek().p : p;
+            double moved = Dist(p.X - from.X, p.Y - from.Y);
+            if (moved > 0.8) { ux = (p.X - from.X) / moved; uy = (p.Y - from.Y) / moved; }
+            else { double h = heading * Math.PI / 180; ux = Math.Sin(h); uy = -Math.Cos(h); }
+            // Back at a place it already knew while going round it on one side: that side is lava too. Try the other.
+            int side = detourSide;
+            if (side != 0 && lava.Any(l => l.Side == side && Dist(l.P.X - p.X, l.P.Y - p.Y) < 3))
+            {
+                side = -side;
+                foreach (LavaSpot l in lava)
+                    if (Dist(l.P.X - p.X, l.P.Y - p.Y) < 25) l.Side = side;
+            }
+            foreach (double ahead in new[] { 0.0, 4.0, 8.0 })
+                lava.Add(new LavaSpot { P = new PointF((float)(p.X + ux * ahead), (float)(p.Y + uy * ahead)), Side = side });
+            if (lava.Count > 300) lava.RemoveRange(0, lava.Count - 300);
+        }
+        BackOutOfLava(haveRoute);
+    }
+
+    void BackOutOfLava(bool haveRoute)
+    {
+        lavaBacks++;
+        recovery.Clear();
+        curPhase = null;
+        recovery.Enqueue(new Phase(10, false, true, false, 0, "backing out of the lava"));
+        if (!haveRoute || !Pos.HasValue || Lost)
+        {
+            // no map to plan a way round: turn away and walk on, the other way each time
+            lavaTurnSide = -lavaTurnSide;
+            double perTick = Math.Max(1, Math.Abs(TurnRate) * TickMs / 1000.0);
+            int dirKey = Math.Sign(TurnRate) == 0 ? 1 : Math.Sign(TurnRate);
+            recovery.Enqueue(new Phase((int)Math.Ceiling(100 / perTick), false, false, false, lavaTurnSide * dirKey * TickMs, "turning away from the lava"));
+            recovery.Enqueue(new Phase(15, true, false, false, 0, "walking away from the lava"));
+        }
+    }
+
+    /// <summary>
+    /// Where to head for on the way from pos to the stop: the stop itself, or a point beside the first remembered lava
+    /// place that is in the way, far enough to the side to pass every lava place in the way on that side.
+    /// </summary>
+    PointF AroundLava(PointF pos, PointF goal)
+    {
+        detourSide = 0;
+        double gx = goal.X - pos.X, gy = goal.Y - pos.Y, len = Dist(gx, gy);
+        if (lava.Count == 0 || len < 1) return goal;
+        double ux = gx / len, uy = gy / len, nx = -uy, ny = ux;     // along the way, and across it
+
+        bool any = false;
+        double first = double.MaxValue, needPlus = 0, needMinus = 0;
+        int votes = 0;
+        foreach (LavaSpot spot in lava)
+        {
+            double hx = spot.P.X - pos.X, hy = spot.P.Y - pos.Y;
+            double along = hx * ux + hy * uy, across = hx * nx + hy * ny;
+            if (along < -1 || along > len || Math.Abs(across) >= LavaClear) continue;
+            if (Dist(spot.P.X - goal.X, spot.P.Y - goal.Y) < 4) continue;   // lava right at the stop: nothing to do about it
+            any = true;
+            first = Math.Min(first, along);
+            votes += spot.Side;
+            needPlus = Math.Max(needPlus, across + LavaClear + 2);
+            needMinus = Math.Max(needMinus, -across + LavaClear + 2);
+        }
+        if (!any) return goal;
+        int side = votes > 0 ? 1 : votes < 0 ? -1 : needPlus <= needMinus ? 1 : -1;
+        double off = side > 0 ? needPlus : needMinus;
+        double a = Math.Max(first, 2);
+        detourSide = side;
+        return new PointF((float)(pos.X + ux * a + nx * side * off), (float)(pos.Y + uy * a + ny * side * off));
     }
 
     void Advance(int count)
@@ -538,6 +645,9 @@ sealed class WalkBrain
     void StartRecovery()
     {
         StuckCount++;
+        if (detourSide != 0 && Pos.HasValue)
+            foreach (LavaSpot spot in lava)
+                if (Dist(spot.P.X - Pos.Value.X, spot.P.Y - Pos.Value.Y) < 25) spot.Side = -detourSide;
         recoveryRound = now - lastRecovery < 15 ? recoveryRound + 1 : 0;
         lastRecovery = now;
         recovery.Clear();
