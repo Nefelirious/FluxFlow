@@ -479,3 +479,20 @@ button { font: inherit; color: inherit; }
 @container page (max-width: 640px) {
   .launch-fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Progress */
+.xp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.xp-total { font: 600 28px/34px var(--mono); color: var(--accent-strong); overflow-wrap: anywhere; }
+.xp-details { order: 3; flex: 1 1 100%; min-width: 0; color: var(--muted); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.xp-row > .btn { margin-left: auto; }
+.webhook { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.webhook-state { color: var(--faint); font-size: 13px; font-weight: 600; }
+.webhook-state.saved { color: var(--good); }
+.webhook input { width: 240px; max-width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--field-line); border-radius: 8px; background: var(--field); color: var(--text); font: 400 14px var(--font); }
+.webhook input::placeholder { color: var(--faint); }
+
+/* Settings */
+.update-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 14px; border-radius: 10px; background: var(--inset); }
+.update-line p { flex: 1 1 200px; min-width: 0; font-size: 14px; font-weight: 500; }
+.button-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.about { color: var(--faint); font-size: 13px; }
