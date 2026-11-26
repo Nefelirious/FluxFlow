@@ -150,17 +150,17 @@ function routeMap() {
     return g;
   }
 
-  // Measures the box: the viewBox follows it, and the map is drawn again (the fit depends on the size).
-  const observer = new ResizeObserver(() => {
-    const box = root.getBoundingClientRect();
-    const w = Math.round(box.width), h = Math.round(box.height);
-    if (w === W && h === H) return;
+  // Measures the box (without its border, which the svg doesn't cover): the viewBox follows it. True when it changed.
+  function measure() {
+    const w = root.clientWidth, h = root.clientHeight;
+    if (w === W && h === H) return false;
     W = w;
     H = h;
     canvas.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    if (last) api.set(last);
-  });
-  observer.observe(root);
+    return true;
+  }
+  // The map is drawn again when the box changes size, and the first time it is shown (while its page is hidden it has none).
+  new ResizeObserver(() => { if (measure() && last) api.set(last); }).observe(root);
 
   const api = {
     el: root,
@@ -171,7 +171,8 @@ function routeMap() {
       canvas.hidden = !has;
       if (!has) { layout = ''; pins = []; pinsLayer.replaceChildren(); lines.replaceChildren(); ring.setAttribute('visibility', 'hidden'); return; }
 
-      if (!W || !H) return;   // not laid out yet: the observer draws it when the size is known
+      measure();   // drawn at once when the box already has a size; else the observer draws it when it gets one
+      if (!W || !H) return;
       const now = JSON.stringify([r.pins, r.scan, W, H]);
       const f = fit(r.scan ? [...r.pins, r.scan] : r.pins);
       const at = (p) => [p.x * f.scale + f.ox, p.y * f.scale + f.oy];
