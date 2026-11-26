@@ -66,16 +66,15 @@ sealed class PixFrame
     public PixFrame Crop(int x0, int y0, int w, int h)
     {
         var res = new PixFrame(w, h);
+        // the columns of the rectangle that are inside this picture: copied a whole row at a time
+        int sx0 = Math.Max(0, x0), sx1 = Math.Min(W, x0 + w);
+        if (sx1 <= sx0) return res;
+        int rowBytes = (sx1 - sx0) * 4;
         for (int y = 0; y < h; y++)
         {
             int sy = y0 + y;
             if (sy < 0 || sy >= H) continue;
-            for (int x = 0; x < w; x++)
-            {
-                int sx = x0 + x;
-                if (sx < 0 || sx >= W) continue;
-                Buffer.BlockCopy(Bgra, (sy * W + sx) * 4, res.Bgra, (y * w + x) * 4, 4);
-            }
+            Buffer.BlockCopy(Bgra, (sy * W + sx0) * 4, res.Bgra, (y * w + (sx0 - x0)) * 4, rowBytes);
         }
         return res;
     }

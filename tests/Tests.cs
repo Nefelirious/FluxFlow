@@ -40,6 +40,7 @@ static class T
         foreach (var (name, fn) in new (string, Action)[] {
             ("minimap", MinimapTests),
             ("mobs", MobTests),
+            ("crop", CropTests),
             ("lava", LavaTests),
             ("scaled", ScaledTests),
             ("route", RouteTests.Run),
@@ -156,6 +157,62 @@ static class T
         }
     }
 
+    // ------------------------------------------------------------------------------------------------ cropping pictures
+    static void CropTests()
+    {
+        // The old Crop, one pixel at a time: what the new one must give, byte for byte (black, all zero, outside the picture).
+        static PixFrame OldCrop(PixFrame src, int x0, int y0, int w, int h)
+        {
+            var res = new PixFrame(w, h);
+            for (int y = 0; y < h; y++)
+            {
+                int sy = y0 + y;
+                if (sy < 0 || sy >= src.H) continue;
+                for (int x = 0; x < w; x++)
+                {
+                    int sx = x0 + x;
+                    if (sx < 0 || sx >= src.W) continue;
+                    Buffer.BlockCopy(src.Bgra, (sy * src.W + sx) * 4, res.Bgra, (y * w + x) * 4, 4);
+                }
+            }
+            return res;
+        }
+
+        var pic = Load("pg4");   // 2560x1441
+        var rects = new List<(int X, int Y, int W, int H)> {
+            (0, 0, 2560, 1441), (0, 120, 2560, 1161), (0, 0, 2560, 1160), (2245, 30, 286, 286), (960, 80, 640, 160),
+            (-10, -5, 50, 40), (2540, 1430, 60, 30), (-20, 100, 2600, 10), (100, -30, 10, 1500), (-5, -5, 2570, 1451),
+            (3000, 0, 10, 10), (0, 2000, 10, 10), (-50, -50, 10, 10), (2560, 1441, 5, 5), (5, 5, 1, 1), (0, 0, 0, 0) };
+        var rng = new Random(5);
+        for (int i = 0; i < 300; i++) rects.Add((rng.Next(-300, 2700), rng.Next(-300, 1600), rng.Next(1, 400), rng.Next(1, 400)));
+        var wrong = new List<string>();
+        foreach (var r in rects)
+        {
+            PixFrame got = pic.Crop(r.X, r.Y, r.W, r.H), want = OldCrop(pic, r.X, r.Y, r.W, r.H);
+            if (got.W != want.W || got.H != want.H || !got.Bgra.AsSpan().SequenceEqual(want.Bgra)) wrong.Add($"({r.X},{r.Y} {r.W}x{r.H})");
+        }
+        Check(wrong.Count == 0, $"Crop gives exactly the old pixel-by-pixel result ({rects.Count} rectangles, some partly or all outside)",
+            string.Join(" ", wrong.Take(8)));
+
+        // Hunting looks every 160 ms: bringing the band of a 2560x1440 or 2560x1441 window to the 2560x1160 scale (nothing to
+        // do, or a crop) must be quick. Best of 10 tries, so a busy moment of the PC does not count.
+        foreach (int h in new[] { 1160, 1161 })
+        {
+            PixFrame band = pic.Crop(0, 120, 2560, h);
+            MobFinder.BandToRef(band);
+            double best = double.MaxValue;
+            for (int i = 0; i < 10; i++)
+            {
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                PixFrame done = MobFinder.BandToRef(band);
+                best = Math.Min(best, sw.Elapsed.TotalMilliseconds);
+                if (done.W != 2560 || done.H != MobFinder.BandHeight) best = double.MaxValue;
+            }
+            Console.WriteLine($"  info  bringing a 2560x{h} band to 2560x1160: {best:0.0} ms");
+            Check(best < 5, $"the monster band of a 2560x{h + 280} window is ready in a few ms (not 20-30)", $"{best:0.0} ms");
+        }
+    }
+
     // ------------------------------------------------------------------------------------------------ lava warning
     static void LavaTests()
     {
@@ -238,6 +295,47 @@ static class T
         }
         Check(s6.Count == 1 && Math.Abs(s6[0].LabelWidth - 58) <= 3 && !s6[0].LabelWarm, "s6: Imp label measured too",
             s6.Count == 1 ? $"{s6[0].LabelWidth} px" : "");
+
+        // Two monsters side by side at the same height: a real bar (with its name) is copied next to itself, a few pixels
+        // apart. Both must be found, each with its own health and name, and nothing else may change.
+        static bool FrameLike(PixFrame f, int x, int y)
+        {
+            f.Get(x, y, out int r, out int g, out int b);
+            return r >= 70 && b * 8 <= r + 8 && g * 100 >= r * 17 && g * 100 <= r * 78;
+        }
+        foreach (var (pic, x, y) in new[] { ("s4", 806.5f, 473f), ("s4", 1915.5f, 600f), ("pg4", 1724.5f, 545f), ("pg4", 1278f, 740f) })
+        {
+            PixFrame clean = Load(pic);
+            var alone = MobFinder.FindInWindow(clean);
+            var bar = At(alone, x, y);
+            // the frame's outer ends (its rounded sides reach a little further out than the top line)
+            int top = (int)bar.TopY, fl = int.MaxValue, fr = -1;
+            for (int yy = top; yy <= top + 14; yy++)
+                for (int xx = (int)x - 80; xx <= (int)x + 80; xx++)
+                    if (FrameLike(clean, xx, yy)) { fl = Math.Min(fl, xx); fr = Math.Max(fr, xx); }
+            var fails = new List<string>();
+            foreach (int gap in new[] { 2, 4, 6, 10, 15 })
+            {
+                PixFrame two = Load(pic);
+                int dx = fr - fl + 1 + gap;
+                for (int yy = top - 18; yy <= top + 16; yy++)
+                    for (int xx = fl; xx <= fr; xx++)
+                    {
+                        clean.Get(xx, yy, out int r, out int g, out int b);
+                        two.Set(xx + dx, yy, r, g, b);
+                    }
+                var found = MobFinder.FindInWindow(two);
+                var left = At(found, x, y);
+                var right = At(found, x + dx, y);
+                bool ok = left.Hp > 0 && right.Hp > 0 && found.Count == alone.Count + 1 &&
+                          Math.Abs(left.Hp - bar.Hp) <= 0.03f && Math.Abs(right.Hp - bar.Hp) <= 0.03f &&
+                          Math.Abs(left.LabelWidth - bar.LabelWidth) <= 3 && Math.Abs(right.LabelWidth - bar.LabelWidth) <= 3;
+                if (!ok)
+                    fails.Add($"gap {gap}: " + string.Join(" ", found.Select(b => $"({b.CenterX:0},{b.TopY:0} hp {b.Hp:0.00} name {b.LabelWidth})")));
+            }
+            Check(fails.Count == 0, $"{pic}: the bar at ({x},{y}) and a copy 2 to 15 px to its right are both found, with their own health and name",
+                string.Join(" | ", fails));
+        }
 
         // speed (information; the real thing runs on a slower or faster PC)
         var band = Load("s4").Crop(0, 120, 2560, 1160);

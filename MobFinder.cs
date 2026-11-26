@@ -51,6 +51,20 @@ static class MobFinder
         return true;
     }
 
+    /// <summary>
+    /// Is column x one of a frame's short sides: frame-coloured from just under the top line to just over the bottom line
+    /// (and not a bar column)? Two bars side by side have two sides between them; a bar never has one inside.
+    /// </summary>
+    static bool IsSide(PixFrame f, int x, int top, int bottom)
+    {
+        for (int y = top + 2; y <= bottom - 2; y++)
+        {
+            f.Get(x, y, out int r, out int g, out int b);
+            if (!IsFrame(r, g, b)) return false;
+        }
+        return true;
+    }
+
     // name text: cream ("Lv 62 Imp") or orange ("Lv 75 Demon Brute"); the dark red sky and the red bar fill are neither
     static bool IsCreamText(int r, int g, int b) => r >= 110 && g >= 85 && b >= 50 && r - b <= 115 && g - b >= 10 && r >= g;
     static bool IsOrangeText(int r, int g, int b) => r >= 90 && g >= 33 && b <= 45 && r - g >= 40 && g - b >= 30;
@@ -111,6 +125,8 @@ static class MobFinder
     /// <summary>Brings a picture of the band, grabbed from a window of any size, to the 2560 x BandHeight scale.</summary>
     public static PixFrame BandToRef(PixFrame band)
     {
+        // Already the right size (a 2560x1440 window): nothing to do. The band is a fresh picture that is only read.
+        if (band.W == 2560 && band.H == BandHeight) return band;
         // A window a pixel or two off 2560x1440 (Windows often gives 2560x1441) is only cropped: resizing by such a tiny
         // factor shifts the rows by part of a pixel and smears the bars' 1-px frame lines into the rows next to them.
         if (Math.Abs(band.W - 2560) <= 2560 / 100 && Math.Abs(band.H - BandHeight) <= BandHeight / 100)
@@ -197,45 +213,69 @@ static class MobFinder
                 }
                 if (bottom < 25) continue;
 
-                // the bar's ends: the outermost columns that look like a bar from top to bottom
-                int left = -1, right = -1, columns = 0;
-                for (int x = lo; x <= hi; x++)
+                // The bar's ends: the columns that look like a bar from top to bottom. The numbers in the middle of a bar
+                // leave gaps of up to about 25 columns, so the pieces are put together into one bar until a frame side
+                // comes between them, or the next piece would make the bar wider than a bar can be. Then it is the next
+                // bar (two monsters side by side). Past hi, only the bar still open is finished, so it is not cut short.
+                var found = new List<(int Left, int Right, int Columns)>();
+                bool side = false;      // a frame side since the last piece
+                for (int x = lo; x < f.W; x++)
                 {
-                    if (!IsBarColumn(f, x, y, by)) continue;
-                    columns++;
-                    if (left < 0) left = x;
-                    right = x;
-                }
-                if (columns < 40 || right - left + 1 < 60 || right - left + 1 > FullWidth + 14) continue;
-
-                // red fill between the lines, and how far it reaches (the health left)
-                int fill = 0, fx1 = left - 1;
-                for (int x = left; x <= right; x++)
-                {
-                    int inColumn = 0;
-                    for (int fy = y + 2; fy <= by - 2; fy++)
+                    bool open = found.Count > 0 && !side;
+                    if (x > hi && !(open && x - found[^1].Left + 1 <= FullWidth + 14)) break;
+                    if (!IsBarColumn(f, x, y, by))
                     {
-                        f.Get(x, fy, out int r, out int g, out int b);
-                        if (IsFill(r, g, b)) inColumn++;
+                        side |= IsSide(f, x, y, by);
+                        continue;
                     }
-                    fill += inColumn;
-                    if (inColumn >= 4) fx1 = x;
+                    int start = x;
+                    while (x + 1 < f.W && IsBarColumn(f, x + 1, y, by)) x++;
+                    if (open && x - found[^1].Left + 1 <= FullWidth + 14)
+                        found[^1] = (found[^1].Left, x, found[^1].Columns + x - start + 1);
+                    else if (start > hi)
+                        break;
+                    else
+                        found.Add((start, x, x - start + 1));
+                    side = false;
                 }
-                if (fill < 80) continue;
 
-                float center = (left + right) / 2f;
-                // already have this bar (a thick frame line shows on two rows)?
-                bool dup = false;
-                foreach (Bar b in bars)
-                    if (Math.Abs(b.TopY - y) <= 3 && Math.Abs(b.CenterX - center) <= 40) { dup = true; break; }
-                if (dup) continue;
-
-                float width = Math.Max(right - left + 1, FullWidth - 2);
-                float hp = Math.Clamp((fx1 - left + 1) / width, 0f, 1f);
-                int label = MeasureLabel(f, center, y, out bool warm);
-                bars.Add(new Bar(center, y, hp, label, warm));
+                foreach (var (left, right, columns) in found)
+                {
+                    if (columns < 40 || right - left + 1 < 60 || right - left + 1 > FullWidth + 14) continue;
+                    if (TryBar(f, y, by, left, right, bars) is Bar bar) bars.Add(bar);
+                }
             }
         }
         return bars;
+    }
+
+    /// <summary>The bar between columns left and right (top line at row top, bottom line at row bottom), or null if there
+    /// is not enough red fill in it or it is one already found.</summary>
+    static Bar? TryBar(PixFrame f, int top, int bottom, int left, int right, List<Bar> bars)
+    {
+        // red fill between the lines, and how far it reaches (the health left)
+        int fill = 0, fx1 = left - 1;
+        for (int x = left; x <= right; x++)
+        {
+            int inColumn = 0;
+            for (int fy = top + 2; fy <= bottom - 2; fy++)
+            {
+                f.Get(x, fy, out int r, out int g, out int b);
+                if (IsFill(r, g, b)) inColumn++;
+            }
+            fill += inColumn;
+            if (inColumn >= 4) fx1 = x;
+        }
+        if (fill < 80) return null;
+
+        float center = (left + right) / 2f;
+        // already have this bar (a thick frame line shows on two rows)?
+        foreach (Bar b in bars)
+            if (Math.Abs(b.TopY - top) <= 3 && Math.Abs(b.CenterX - center) <= 40) return null;
+
+        float width = Math.Max(right - left + 1, FullWidth - 2);
+        float hp = Math.Clamp((fx1 - left + 1) / width, 0f, 1f);
+        int label = MeasureLabel(f, center, top, out bool warm);
+        return new Bar(center, top, hp, label, warm);
     }
 }
