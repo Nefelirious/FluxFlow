@@ -136,6 +136,9 @@ export function row(label, control, hint) {
     target.id ||= newId('control');
     target.setAttribute('aria-labelledby', `${name.id} ${target.id}`);   // "Custom key, Key: Q"
   }
+  for (const [cls, word] of [['.minus', 'Less'], ['.plus', 'More']]) {
+    control.querySelector?.(cls)?.setAttribute('aria-label', `${word}: ${label}`);
+  }
   text.append(name);
   if (hint) {
     const h = el('div', 'row-hint', hint);
@@ -226,7 +229,7 @@ export function stepper(setting, { suffix = '' } = {}) {
   root.dataset.setting = setting;
   const minus = stepButton('minus', 'Less');
   const input = el('input');
-  input.type = 'text';
+  input.type = 'text';   // not 'number': a number field changes on the mouse wheel (a V1.5 bug), and scrolling must scroll
   input.inputMode = 'numeric';
   input.autocomplete = 'off';
   input.spellcheck = false;
@@ -250,7 +253,7 @@ export function stepper(setting, { suffix = '' } = {}) {
 
   function render(v, own) {
     if (!sized) sized = sizeField(input, schemaOf(setting));
-    if (own || document.activeElement !== input) {
+    if (own || !typed || document.activeElement !== input) {   // only a field being typed in is protected
       const text = v == null ? '' : String(v);
       if (input.value !== text) input.value = text;
     }
@@ -352,7 +355,7 @@ export function textField(setting, { placeholder = '', secret = false } = {}) {
   function render(v, own) {
     const max = schemaOf(setting)?.maxLength;
     if (max > 0 && input.maxLength !== max) input.maxLength = max;
-    if (own || document.activeElement !== input) {
+    if (own || !typed || document.activeElement !== input) {   // only a field being typed in is protected
       const text = v == null ? '' : String(v);
       if (input.value !== text) input.value = text;
     }
@@ -400,7 +403,7 @@ export function keyField(setting) {
   b.addEventListener('click', () => {
     listening = true;
     b.classList.add('listening');
-    b.textContent = 'Press a key…';
+    b.textContent = 'Press a key (Escape cancels)';
     b.focus();
     clearTimeout(giveUp);
     giveUp = setTimeout(() => { stop(); render(view.value); }, LISTEN_MS);
@@ -410,7 +413,8 @@ export function keyField(setting) {
       if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();   // a held key doesn't start it again
       return;
     }
-    e.preventDefault();   // Tab, Enter and Space are keys like any other here
+    if (e.key === 'Tab') return;   // Tab is not a key to pick: focus moves on as usual, and the blur cancels
+    e.preventDefault();   // Enter and Space are keys like any other here
     if (e.repeat || !e.code) return;
     stop();
     if (e.code === 'Escape') { render(view.value); return; }
@@ -462,8 +466,24 @@ export function select(options, onPick) {
     }
     if (s.selectedIndex !== want.index) s.selectedIndex = want.index;
   }
-  s.addEventListener('change', () => onPick(s.selectedIndex));
-  s.addEventListener('blur', render);
+  // A pick with the mouse is sent at once. Arrowing through the choices only moves the selection: it is sent on Enter
+  // or when the focus leaves, so the app doesn't act on every choice passed on the way.
+  let arrowing = false;
+  const commit = () => {
+    if (!arrowing) return;
+    arrowing = false;
+    if (s.selectedIndex !== want.index) onPick(s.selectedIndex);
+  };
+  s.addEventListener('keydown', (e) => {
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) {
+      arrowing = true;
+    } else if (e.key === 'Enter') commit();
+  });
+  s.addEventListener('change', () => {
+    if (arrowing) return;
+    onPick(s.selectedIndex);
+  });
+  s.addEventListener('blur', () => { commit(); arrowing = false; render(); });
   render();
   return {
     el: root,

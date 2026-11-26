@@ -209,6 +209,16 @@ class Page:
     def key_up(self, code):
         self.page.keyboard.up(code)
 
+    def wheel(self, sel, dy):
+        """Turn the mouse wheel by dy pixels with the pointer over the element."""
+        box = self.page.locator(sel).first.bounding_box()
+        self.page.mouse.move(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+        self.page.mouse.wheel(0, dy)
+
+    def scroll_y(self):
+        """How far the page is scrolled down."""
+        return self.page.evaluate('window.scrollY')
+
     def wait_for(self, sel):
         """Wait until an element matching sel is shown (as long as the 5 s timeout)."""
         self.page.wait_for_selector(sel)
@@ -218,7 +228,8 @@ class Page:
         return self.page.inner_text(sel).strip()
 
     def texts(self, sel):
-        return [t.strip() for t in self.page.locator(sel).all_inner_texts()]
+        # an SVG element has no innerText, so its textContent is used
+        return self.page.locator(sel).evaluate_all('els => els.map(e => (e.innerText ?? e.textContent).trim())')
 
     def value(self, sel):
         return self.page.input_value(sel)

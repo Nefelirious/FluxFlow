@@ -141,6 +141,8 @@ function skillSlot(n) {
 
   const cooldown = stepper(`skill${n}.cooldown`, { suffix: ' s' });
   cooldown.querySelector('input').setAttribute('aria-label', `Skill ${n} cooldown in seconds`);
+  cooldown.querySelector('.minus').setAttribute('aria-label', `Less: skill ${n} cooldown`);
+  cooldown.querySelector('.plus').setAttribute('aria-label', `More: skill ${n} cooldown`);
   const every = el('div', 'skill-every');
   every.append(el('span', null, 'Every'), cooldown);
 

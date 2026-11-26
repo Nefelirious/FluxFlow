@@ -415,3 +415,21 @@ button { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .toast, .toast.show, .switch, .switch .knob, .more > summary svg { transition: none; }
 }
+
+/* --- Route page --- */
+.route-statsrow, .route-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.route-stats { flex: 1 1 280px; min-width: 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.route-info { flex: 1 1 auto; color: var(--faint); font-size: 13px; }
+.route-map { border: 1px solid var(--field-line); border-radius: 10px; background: var(--field); overflow: hidden; }
+.route-svg { display: block; width: 100%; height: auto; }
+.route-svg[hidden] { display: none; }
+.route-empty { padding: 48px 24px; color: var(--muted); font-size: 14px; text-align: center; }
+.route-svg .leg { stroke: var(--accent-text); stroke-opacity: .5; stroke-width: 2; }
+.route-svg .leg.back { stroke-opacity: .3; stroke-width: 1.5; stroke-dasharray: 6 4; }
+.route-svg .scan { fill: none; stroke: var(--good); stroke-width: 2; }
+.route-svg .pin { cursor: pointer; outline: none; }
+.route-svg .pin circle { fill: var(--inset); stroke: var(--faint); stroke-width: 1.5; }
+.route-svg .pin:hover circle { stroke: var(--text); }
+.route-svg .pin.on circle { fill: var(--accent); stroke: var(--accent-strong); }
+.route-svg .pin:focus-visible circle { stroke: var(--text); stroke-width: 3; }
+.route-svg .pin text { fill: #FFFFFF; font: 700 12px var(--font); pointer-events: none; user-select: none; }

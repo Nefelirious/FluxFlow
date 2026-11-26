@@ -46,3 +46,32 @@ def test_a_switch_the_app_did_not_take_goes_back(app):
     a = app.open('idle'); a.goto('grind'); s = '[data-setting="walk.hunt"]'
     a.click(s); assert a.attr(s, 'aria-checked') == 'true'    # the click shows at once
     a.wait_for(s + '[aria-checked="false"]')                   # no new state came (the app said no): back to its value
+def test_the_mouse_wheel_does_not_change_a_number(app):
+    a = app.open('busy', size=(880, 640)); a.goto('grind'); a.click('details.more > summary'); f = '[data-setting="walk.aimX"] input'
+    n = len(a.sent); a.wheel(f, 400)
+    a.page.wait_for_function('window.scrollY > 0')   # the wheel went to the page instead
+    assert a.value(f) == '1230' and len(a.sent) == n
+def test_steppers_buttons_say_which_row_they_belong_to(app):
+    a = app.open('idle'); a.goto('grind'); s = '[data-setting="walk.dwell"]'
+    assert a.attr(s + ' .minus', 'aria-label') == 'Less: Wait at each stop' and a.attr(s + ' .plus', 'aria-label') == 'More: Wait at each stop'
+def test_key_field_lets_tab_cancel_and_move_on(app):
+    a = app.open('idle'); a.goto('grind'); k = '[data-setting="skill1.key"] button'
+    a.click(k); assert 'Escape' in a.text(k)
+    n = len(a.sent); a.keyboard('Tab')
+    assert len(a.sent) == n and 'Press a key' not in a.text(k) and not a.page.evaluate('s => document.activeElement === document.querySelector(s)', k)
+def test_a_drop_down_sends_on_a_committed_pick_not_on_every_arrow(app):
+    a = app.open('busy'); a.goto('grind'); s = '[data-action="route.slot"]'
+    a.page.focus(s); a.keyboard('ArrowDown')
+    assert not any(m.get('name') == 'route.slot' for m in a.sent)
+    a.keyboard('Enter'); assert a.sent[-1] == {'t': 'do', 'name': 'route.slot', 'args': {'index': 1}}
+    n = len(a.sent); a.page.select_option(s, index=2)    # a pick with the mouse goes at once
+    assert a.sent[n:] == [{'t': 'do', 'name': 'route.slot', 'args': {'index': 2}}]
+def test_a_drop_down_sends_when_the_focus_leaves_after_arrowing(app):
+    a = app.open('busy'); a.goto('grind'); s = '[data-action="route.slot"]'
+    a.page.focus(s); a.keyboard('ArrowDown'); a.keyboard('ArrowDown'); a.page.locator(s).blur()
+    assert [m['args'] for m in a.sent if m.get('name') == 'route.slot'] == [{'index': 2}]
+def test_a_refused_number_goes_back_to_the_apps_after_enter(app):
+    a = app.open('idle'); a.goto('grind'); f = '[data-setting="walk.dwell"] input'
+    a.fill_without_leaving(f, '12'); a.press(f, 'Enter')
+    assert a.sent[-1] == {'t': 'set', 'name': 'walk.dwell', 'value': 12}
+    a.push_scenario('idle'); assert a.value(f) == '3'    # the app kept 3, and the field still has the focus
