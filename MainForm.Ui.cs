@@ -16,7 +16,12 @@ partial class MainForm
     readonly Dictionary<string, Func<JsonElement, Task>> _actions = new();
     bool _pageReady;           // the page has said "ready" at least once
     bool _pageFailed;          // the page's browser couldn't start or gave up: questions use Windows' message boxes
-    string? _toastWaiting;     // the newest toast from before the page was ready
+    // The newest toast nobody may have seen: it came before the page was ready, or while FluxFlow was hidden, minimized
+    // or behind the game (a hotkey: F6 refused, an F10 scan result, F9's pictures). Like V1.5's status line it waits
+    // for the next look: shown again when the page is ready and when the window becomes active.
+    string? _toastWaiting;
+    string _lastToast = "";                          // the newest toast sent, and when (a page reload may have lost it)
+    DateTime _lastToastUtc = DateTime.MinValue;
     DateTime _lastPushUtc = DateTime.MinValue;
     string? _stateProblem;     // the last error building the state (written to crash.log once)
 
@@ -31,12 +36,38 @@ partial class MainForm
         _pusher.Reset();   // the new page has nothing yet
         PushState();
         foreach (UiDialog dialog in _dialogs.Pending) _host.Post(UiProtocol.Dialog(dialog));   // a reload never strands a question
-        if (_toastWaiting != null)
-        {
-            _host.Post(UiProtocol.Toast(_toastWaiting));
-            _toastWaiting = null;
-        }
+        // A toast sent just before the reload went to the old page: send it again.
+        if (_toastWaiting == null && _lastToast.Length > 0 && DateTime.UtcNow - _lastToastUtc < ToastRepeat) _toastWaiting = _lastToast;
+        ShowWaitingToast();
     }
+
+    static readonly TimeSpan ToastRepeat = TimeSpan.FromSeconds(10);   // a little longer than the page shows a toast (6 s)
+
+    /// <summary>Alt-tab back, a click on the tray icon: the window is looked at again.</summary>
+    void OnWindowActivated()
+    {
+        ShowWaitingToast();
+        PushStateSoon();
+    }
+
+    /// <summary>Sends the waiting toast; it is done waiting once someone can see it (FluxFlow on screen and in front).</summary>
+    void ShowWaitingToast()
+    {
+        if (_toastWaiting == null || !_pageReady || _pageFailed || _closing) return;
+        _host.Post(UiProtocol.Toast(_toastWaiting));
+        _lastToast = _toastWaiting;
+        _lastToastUtc = DateTime.UtcNow;
+        if (IsLookedAt) _toastWaiting = null;
+    }
+
+    /// <summary>
+    /// FluxFlow is on screen and in front (the foreground window is this one, focus may be inside the page): a toast
+    /// can be seen now. Behind the game, in the tray, minimized or under the login window it can't.
+    /// </summary>
+    bool IsLookedAt => IsShowing && IsHandleCreated && GetForegroundWindow() == Handle;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr GetForegroundWindow();
 
     /// <summary>Runs inside WebView2's event: only reads the message, the work happens a moment later.</summary>
     void OnPageMessage(string json)
@@ -316,8 +347,14 @@ partial class MainForm
             Later(() => SetStatus(text));
             return;
         }
-        if (_pageReady && !_pageFailed) _host.Post(UiProtocol.Toast(text));
-        else _toastWaiting = text;   // shown when the page is ready
+        if (_pageReady && !_pageFailed)
+        {
+            _host.Post(UiProtocol.Toast(text));
+            _lastToast = text;
+            _lastToastUtc = DateTime.UtcNow;
+        }
+        // Nobody can see it now (no page yet, or FluxFlow hidden, minimized or behind the game): it waits for the next look.
+        _toastWaiting = _pageReady && !_pageFailed && IsLookedAt ? null : text;
     }
 
     /// <summary>A tool's own message: a toast, and it stays in that tool's status line. Safe from any thread.</summary>

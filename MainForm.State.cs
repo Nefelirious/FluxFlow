@@ -4,6 +4,7 @@ namespace FluxFlow;
 /// The state the page shows, built from the live settings, tools and lists. It only reads what is already there
 /// (the Roblox windows come from the 2-second timer), so it is cheap enough for 4 times a second. Every decimal number
 /// is made finite on the way out: JSON has no NaN or infinity, and one would stop the state from being written at all.
+/// Times go out in whole seconds and rates in whole XP per hour, so an unchanged page gets no new state.
 /// </summary>
 partial class MainForm
 {
@@ -23,9 +24,9 @@ partial class MainForm
             _webhookUrl.Length > 0,
             SettingsSchema.Export(_settings),
             BuildTools(),
-            new UiXp(xp.HasReading, xp.Gained, xp.LevelUps, Finite(xp.PerHour), Finite(xp.RecentPerHour), xp.Current, xp.Max,
-                xp.ToNextLevel, xp.NextLevelIn is TimeSpan next && double.IsFinite(next.TotalSeconds) ? next.TotalSeconds : null,
-                Finite(xp.Elapsed.TotalSeconds)),
+            new UiXp(xp.HasReading, xp.Gained, xp.LevelUps, Whole(xp.PerHour), Whole(xp.RecentPerHour), xp.Current, xp.Max,
+                xp.ToNextLevel, xp.NextLevelIn is TimeSpan next && double.IsFinite(next.TotalSeconds) ? Math.Floor(next.TotalSeconds) : null,
+                Math.Floor(Finite(xp.Elapsed.TotalSeconds))),
             _store.Accounts.Select(a => new UiAccount(a.UserId, a.Username, a.DisplayName, _selected.Contains(a.UserId),
                 _presence.Get(a.UserId)?.Type ?? Presence.Unknown, _checks.GetValueOrDefault(a.UserId, ""))).ToList(),
             new UiLaunch(_launching, _checking),
@@ -52,7 +53,7 @@ partial class MainForm
         .ToList();
 
     UiRoute BuildRoute() => new(
-        _settings.Routes.Select(r => new UiRouteSlot(r.Name, Finite(RouteStatsMeter.PerHour(r)), Finite(r.StatSeconds / 3600))).ToList(),
+        _settings.Routes.Select(r => new UiRouteSlot(r.Name, Whole(RouteStatsMeter.PerHour(r)), Math.Round(Finite(r.StatSeconds / 3600), 2))).ToList(),
         _settings.ActiveRoute,
         _route.Pins.Select(p => new UiPoint(Finite(p.X), Finite(p.Y))).ToList(),
         _route.Route.ToList(),
@@ -164,6 +165,10 @@ partial class MainForm
     // =================================================================== numbers JSON can carry
 
     static double Finite(double v) => double.IsFinite(v) ? v : 0;
+
+    // Numbers that change a little every tick go out in the steps the page shows them in (whole seconds, whole XP per
+    // hour), so the state only differs, and is only sent, when something visible changed.
+    static double Whole(double v) => Math.Round(Finite(v));
 
     static float Finite(float v) => float.IsFinite(v) ? v : 0;
 }

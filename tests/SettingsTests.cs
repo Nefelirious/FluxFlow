@@ -107,5 +107,42 @@ static class SettingsTests
         // the new Theme field is saved and read back
         var t = Settings.FromJson("{\"Theme\":2}");
         T.Check(t.Theme == 2 && Settings.FromJson(t.ToJson()).Theme == 2, "Theme round-trips");
+
+        SaveTests(s);
+    }
+
+    /// <summary>Saving goes through a temp file next to settings.json and then replaces it in one step.</summary>
+    static void SaveTests(Settings s)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "fluxflow-settings-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string path = Path.Combine(dir, "settings.json");
+            string temp = path + ".tmp";
+
+            s.SaveTo(path);   // no file yet
+            T.Check(File.Exists(path) && !File.Exists(temp), "first save writes the file and leaves no temp file");
+            T.Check(Settings.LoadFrom(path).ToJson() == s.ToJson(), "save -> load round-trips (routes, mob book, skills, webhook blob)");
+
+            s.Routes[0].Name = "Purgatory";
+            s.SaveTo(path);   // over an existing file
+            T.Check(Settings.LoadFrom(path).Routes[0].Name == "Purgatory" && !File.Exists(temp), "a second save replaces the file");
+
+            File.WriteAllText(temp, "{half a fi");   // left behind by a crash in the middle of a save
+            T.Check(Settings.LoadFrom(path).Routes[0].Name == "Purgatory", "a leftover temp file doesn't change what is loaded");
+            s.Routes[0].Name = "Forest";
+            s.SaveTo(path);
+            T.Check(Settings.LoadFrom(path).Routes[0].Name == "Forest" && !File.Exists(temp), "the next save writes over a leftover temp file");
+
+            File.Delete(path);
+            File.WriteAllText(temp, "{half a fi");
+            var fresh = Settings.LoadFrom(path);
+            T.Check(fresh.DelaySeconds == 6 && fresh.Routes.Count == RouteStore.SlotCount, "only a leftover temp file: defaults, no error");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, true); } catch { /* temp folder */ }
+        }
     }
 }

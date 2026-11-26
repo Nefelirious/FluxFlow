@@ -161,6 +161,7 @@ sealed partial class MainForm : Form
 
         Load += async (_, _) => await StartPageAsync();
         Shown += (_, _) => OnFirstShown();
+        Activated += (_, _) => OnWindowActivated();   // back from the game or the tray: what was said meanwhile shows again
         FormClosing += (_, _) => OnClosing();
         FormClosed += (_, _) => _host.Dispose();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += OnWindowsSettingChanged;

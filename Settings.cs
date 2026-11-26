@@ -95,13 +95,16 @@ sealed class Settings
         if (AfkKey == 0) AfkKey = 0x20;   // Space
     }
 
-    public static Settings Load()
+    public static Settings Load() => LoadFrom(FilePath);
+
+    /// <summary>Reads a settings file (normalised). A missing or unreadable file gives defaults.</summary>
+    public static Settings LoadFrom(string path)
     {
         try
         {
-            if (File.Exists(FilePath))
+            if (File.Exists(path))
             {
-                var s = FromJson(File.ReadAllText(FilePath));
+                var s = FromJson(File.ReadAllText(path));
                 s.Normalize();
                 return s;
             }
@@ -114,7 +117,38 @@ sealed class Settings
 
     public void Save()
     {
-        try { File.WriteAllText(FilePath, ToJson()); }
+        try { SaveTo(FilePath); }
         catch { }
+    }
+
+    /// <summary>
+    /// Writes the settings so that a crash or power cut can never leave a half-written file: the new text goes into
+    /// "&lt;file&gt;.tmp" next to it (flushed to the disk), which then replaces the file in one step. A .tmp left over
+    /// from an earlier crash is simply written over. Throws when it can't write.
+    /// </summary>
+    public void SaveTo(string path)
+    {
+        string temp = path + ".tmp";
+        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        using (var writer = new StreamWriter(stream))
+        {
+            writer.Write(ToJson());
+            writer.Flush();
+            stream.Flush(flushToDisk: true);
+        }
+        if (!File.Exists(path))
+        {
+            File.Move(temp, path, overwrite: true);
+            return;
+        }
+        try
+        {
+            File.Replace(temp, path, null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            // Replace can be refused (another program holding the file a moment): a rename over it is still one step.
+            File.Move(temp, path, overwrite: true);
+        }
     }
 }
