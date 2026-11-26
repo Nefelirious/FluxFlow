@@ -21,6 +21,14 @@ static class Program
         Application.ThreadException += (_, e) => ReportCrash(e.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => ReportCrash(e.ExceptionObject as Exception);
 
+        // The window is a web page shown by the Microsoft Edge WebView2 Runtime: without it, say where to get it.
+        string? missing = WebViewHost.MissingRuntimeMessage();
+        if (missing != null)
+        {
+            MessageBox.Show(missing, "FluxFlow", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         try
         {
             Application.Run(new MainForm());
