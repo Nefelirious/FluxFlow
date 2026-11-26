@@ -38,7 +38,7 @@ The code is public so anyone can check it. In short:
   repository's build, install the [GitHub CLI](https://cli.github.com/) and run:
 
   ```
-  gh attestation verify FluxFlow-V2.0-win-x64.zip --repo OWNER/FluxFlow
+  gh attestation verify FluxFlow-V2-win-x64.zip --repo OWNER/FluxFlow
   ```
 
 ## What's in the Windows app
@@ -65,7 +65,7 @@ F9 saves debug pictures of what the tools see (in `%LOCALAPPDATA%\FluxFlow\debug
 FluxFlow looks for a newer release on this repository's Releases page when it starts and twice a day (turn it off in
 Settings). It never updates on its own: it asks first. If you say yes, it downloads the Windows zip, checks it against
 the release's `SHA256SUMS.txt`, closes, puts the new files in place and starts again. Your accounts and settings are
-kept. Test releases (tags with a dash, like `v1.6.0-beta`) are never offered.
+kept. Test releases (tags with a dash, like `v2.1.0-beta`) are never offered.
 
 ## Build it yourself
 
@@ -88,10 +88,10 @@ Mac version (needs [Go](https://go.dev/dl/) 1.25 or newer, on any system): `mac/
 
 ## Making a release
 
-1. Set the new `<Version>` in `FluxFlow.csproj` (for example `1.6.0`) and commit.
-2. Push a tag with the same number: `git tag v1.6.0 && git push origin v1.6.0`. The build checks that the two match.
+1. Set the new `<Version>` in `FluxFlow.csproj` (for example `2.1.0`) and commit.
+2. Push a tag with the same number: `git tag v2.1.0 && git push origin v2.1.0`. The build checks that the two match.
 3. GitHub builds both downloads, adds `SHA256SUMS.txt` and an attestation, and publishes the release. A tag with a
-   dash (`v1.6.0-beta`) becomes a pre-release that the updater ignores, for testing first.
+   dash (`v2.1.0-beta`) becomes a pre-release that the updater ignores, for testing first.
 
 ## License
 
