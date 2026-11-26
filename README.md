@@ -2,7 +2,7 @@
 
 A Roblox multi-account launcher with AFK tools for **Everveil**. Made by Nefeli.
 
-- **Windows:** the full app (accounts, multiple windows, Anti-AFK, Auto-fish, Auto-attack, Auto-walk, alerts and more).
+- **Windows:** the full app (accounts, multiple windows, Anti-AFK, Auto-fish, Auto-attack, Auto-walk, alerts and more), in a dark or light window.
 - **Mac (Apple Silicon):** a small Terminal tool with Anti-AFK and Auto-fish, in the [`mac`](mac) folder.
 
 > Only use the automation tools in games and servers where macros are allowed. Use at your own risk.
@@ -11,7 +11,7 @@ A Roblox multi-account launcher with AFK tools for **Everveil**. Made by Nefeli.
 
 Get the newest version from the [**Releases**](../../releases) page:
 
-- `FluxFlow-V1.x-win-x64.zip` for Windows 10/11 (64-bit). Unzip it and start `FluxFlow.exe`.
+- `FluxFlow-V2-win-x64.zip` for Windows 10/11 (64-bit). Unzip it and start `FluxFlow.exe`.
 - `FluxFlow-Mac-V1.zip` for Macs with an M1, M2, M3 or M4 chip. Read the `README.txt` inside.
 
 Windows may show "Windows protected your PC" because the app is not signed with a paid certificate:
@@ -30,12 +30,15 @@ The code is public so anyone can check it. In short:
   GitHub (`api.github.com`, and `github.com` for a download you said yes to), to look for a new version, which you
   can turn off; and, only if you set it up, your own Discord webhook (`discord.com`) for alerts and reports.
   Nothing else.
+- **The window is a web page, but a local one.** It uses WebView2, the Edge component that is already part of
+  Windows 10/11. It only loads FluxFlow's own files from the app folder, nothing from the internet, and links open in
+  your normal browser.
 - **Builds are made by GitHub,** from exactly this code (see [`.github/workflows/build.yml`](.github/workflows/build.yml)).
   Every release lists SHA-256 checksums and has a build attestation. To check that a download really came from this
   repository's build, install the [GitHub CLI](https://cli.github.com/) and run:
 
   ```
-  gh attestation verify FluxFlow-V1.5-win-x64.zip --repo OWNER/FluxFlow
+  gh attestation verify FluxFlow-V2.0-win-x64.zip --repo OWNER/FluxFlow
   ```
 
 ## What's in the Windows app
@@ -43,12 +46,17 @@ The code is public so anyone can check it. In short:
 | Page | What it does |
 |---|---|
 | Accounts | Add Roblox accounts (normal Roblox login window), launch several at once into a game or private server, see which ones are in a game. |
-| Windows | See and close running Roblox windows; allow multiple windows. |
-| Tools | **Anti-AFK** (a jump every few minutes so Roblox doesn't kick you), **Auto-fish** (F8) plays the fishing minigame, **Background saver** lowers the priority of Roblox windows you aren't using. |
-| AFK | **Auto-attack** (F7) clicks and uses skills on cooldown, **Session XP**: XP gained, XP per hour, time to the next level. |
-| Walk | **Auto-walk** (F6) walks a route made from your map markers and/or chases monsters it sees (needs Shift-Lock). One saved route per area, with its own XP per hour. F10 scans markers. **Smart hunting** (optional) learns which monsters give the most XP per second and goes for those. |
-| Alerts | **Stuck alert** (beep and/or Discord ping when a tool stops working, or when no XP comes in while farming), **Progress report** to Discord, **Auto-rejoin** after a crash or disconnect. |
-| Settings | Keep the PC awake while a tool runs, hide to the tray, updates, data folder. |
+| Windows | See and close running Roblox windows; allow multiple windows; **Background saver** lowers the priority of Roblox windows you aren't using. |
+| Grind | This session's XP numbers, **Auto-attack** (F7) clicks and uses skills on cooldown, **Auto-walk** (F6) walks your route and/or chases monsters it sees (needs Shift-Lock), and **Smart hunting** (optional) learns which monsters give the most XP per second and goes for those. |
+| Route | Your saved routes (one per area, each with its own XP per hour), scanning map markers (F10) and the map where you click the stops in order. |
+| Fish | **Auto-fish** (F8) plays the fishing minigame. |
+| Stay online | **Anti-AFK** (a jump every few minutes so Roblox doesn't kick you), **Auto-rejoin** after a crash or disconnect, and keeping the PC awake while a tool runs. |
+| Progress | The XP counter, the **Progress report** to Discord, and the **Stuck alert** (beep and/or Discord ping when a tool stops working, or when no XP comes in while farming). |
+| Settings | Dark or light mode, hide to the tray, updates, data folder. |
+
+| Dark | Light |
+|---|---|
+| ![The Grind page in dark mode](docs/images/grind-dark.png) | ![The Grind page in light mode](docs/images/grind-light.png) |
 
 F9 saves debug pictures of what the tools see (in `%LOCALAPPDATA%\FluxFlow\debug`).
 

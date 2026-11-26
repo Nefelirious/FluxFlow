@@ -26,7 +26,7 @@ static class ProgressReport
 
         if (!i.XpOn)
         {
-            sb.Append("XP counter is off (turn it on in the AFK page to see XP here).\n");
+            sb.Append("XP counter is off (turn it on in the Progress page to see XP here).\n");
         }
         else if (!i.Xp.HasReading)
         {

@@ -7,7 +7,7 @@ namespace FluxFlow;
 ///  - It is always centred on the player and always north-up, at a fixed zoom. So the world moves under the
 ///    player marker, and the same set of map markers always looks the same, just shifted.
 ///  - The player is a small arrow made of a flat red triangle with a gold edge. The arrow turns to show which way
-///    the character faces (needs Shift-Lock, see the Walk page).
+///    the character faces (needs Shift-Lock, see the Grind page).
 ///  - The markers you put on the map are pins: a flat red dot (exactly the same red as the arrow) inside a gold ring,
 ///    with a small point below it.
 ///

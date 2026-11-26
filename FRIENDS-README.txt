@@ -23,7 +23,7 @@ Your data
   up, to the Discord webhook address you paste in yourself (alerts and progress reports).
 - To remove everything: delete this folder and the %LocalAppData%\FluxFlow folder.
 
-Walk page: Auto-walk follows a route made from the markers you put on the in-game map, and can
+Grind and Route pages: Auto-walk follows a route made from the markers you put on the in-game map, and can
 walk up to monsters so Auto-attack has something to hit. You can save a route for each area.
 It needs Shift-Lock turned on in the game, and it is measured for a 2560x1440 game window.
 F6 starts/stops it, F10 scans the markers, F9 saves pictures to help fix problems.
@@ -32,13 +32,10 @@ New in V1.4: XP per hour and time to the next level, Discord progress reports (w
 the game if you want), auto-rejoin after a crash or disconnect, keeping the PC awake while a tool
 runs, hiding to the tray, and a choice of reel key (B or E) for Auto-fish.
 
-New in V1.5: XP per hour for each saved route, a dot that shows which accounts are in a game,
-update checks (it always asks before updating, and checks the download first), and Smart hunting
-on the Walk page: it learns which monsters give the most XP per second and goes for those. Smart
-hunting is off at first; it needs Hunt and the XP counter on.
-The stuck alert can now also warn you when no XP comes in for a few minutes. In areas where
-monsters come to you, use Auto-walk with Hunt and a route of just one marker where you want to
-stand: it turns to the monsters and walks back to the marker after knockback.
+New in V2.0: a new window, with dark and light mode. The pages were renamed: Accounts, Windows,
+Grind, Route, Fish, Stay online, Progress and Settings. Hunt now sees monsters in Purgatory's red
+light and in 2560x1441 windows. Auto-walk backs out of lava when the game says "The lava burns!",
+remembers the spot and walks around it.
 
 The code is public: https://github.com/OWNER/FluxFlow . The downloads on its
 Releases page are built by GitHub from that code.

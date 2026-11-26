@@ -52,7 +52,7 @@ sealed class Alerter
     public async Task<string> SendReportAsync(string message, byte[]? jpeg = null)
     {
         string url = WebhookUrl.Trim();
-        if (url.Length == 0) return "no Discord webhook address is set (Alerts page)";
+        if (url.Length == 0) return "no Discord webhook address is set (Progress page)";
         return await PostAsync(url, message, "", jpeg);
     }
 

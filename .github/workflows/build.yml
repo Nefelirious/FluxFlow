@@ -24,6 +24,19 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Windows app logic tests
         run: dotnet run --project tests/FluxFlow.Tests.csproj -c Release
+      - name: Page test fixtures
+        run: dotnet run --project tests/FluxFlow.Tests.csproj -c Release -- fixtures webtest/fixtures
+      - name: Page format tests
+        run: node --test webtest/*.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install page test tools
+        run: |
+          pip install pytest playwright
+          python -m playwright install --with-deps chromium
+      - name: Page tests
+        run: python -m pytest webtest -q
       - uses: actions/setup-go@v5
         with:
           go-version-file: mac/go.mod
