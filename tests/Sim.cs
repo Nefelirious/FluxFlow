@@ -93,8 +93,10 @@ sealed class WalkSim
         return false;
     }
 
+    public int LastTurnMs;                       // the turn the walker asked for on the last tick
     public void Apply(WalkBrain.Cmd c, double dt)
     {
+        LastTurnMs = c.TurnMs;
         if (CameraWorks) Heading = Norm(Heading + RightKeyRate * c.TurnMs / 1000.0);
         if (c.Jump) jumpUntil = Now + 0.6;
         bool jumping = Now < jumpUntil;

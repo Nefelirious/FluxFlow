@@ -316,6 +316,29 @@ static class BrainTests
                 $"raised {alarm.Raised}, most hits in 4 min {alarm.Most}");
         }
 
+        // 13 -------------------------------------------------------------- looks around at the stops while hunting
+        {
+            // "Stand here" route (one marker), as where monsters come to you: a monster stands behind the player, too far
+            // to show as "beside or behind". Waiting at the marker, it looks around, finds it and goes for it.
+            var (map, sim) = Course();
+            sim.Respawn = false;
+            sim.X = 90; sim.Y = -20; sim.Heading = 0;          // on marker B, facing north
+            sim.Mobs.Add((90, 5, 1.0, 0));                     // 25 px south of the marker: behind
+            map.Route.Add(1);
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, Hunt = true, DwellSeconds = 3, AttackAtStops = false });
+            sim.Run(brain, 120, () => sim.Kills >= 1);
+            T.Check(sim.Kills >= 1, "hunting at a stop: it looks around and finds a monster behind it", $"kills {sim.Kills} t={sim.Now:0}");
+
+            // without Hunt it just waits (no turning on the spot)
+            var (map2, sim2) = Course();
+            map2.Route.AddRange(new[] { 1, 2 });
+            var walk = new WalkBrain(new WalkBrain.Settings { Map = map2, DwellSeconds = 3, AttackAtStops = false });
+            int turningWhileWaiting = 0;
+            sim2.OnTick = (b, dt) => { if (b.Status.StartsWith("Waiting") && sim2.LastTurnMs != 0) turningWhileWaiting++; };
+            sim2.Run(walk, 120, () => walk.Laps >= 2);
+            T.Check(turningWhileWaiting == 0, "without Hunt it does not turn while waiting at a stop", $"{turningWhileWaiting} tick(s) turning");
+        }
+
         // 12 -------------------------------------------------------------- lava, with "Back out of lava" off (the default)
         {
             // When a route has to cross lava, backing out and trying again costs far more health than running through.

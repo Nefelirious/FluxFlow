@@ -108,6 +108,7 @@ sealed class WalkBrain
     // route
     int dir = 1, visited;
     double dwellUntil = -1;
+    double lookedAround;                      // degrees turned while waiting at this stop (hunting looks around once)
     bool routeStarted;
 
     // stuck
@@ -427,6 +428,15 @@ sealed class WalkBrain
         {
             cmd.AttackGate = s.AttackAtStops;
             cmd.Status = Status = $"Waiting at stop {WaypointIndex + 1} of {map.Route.Count}";
+            if (s.Hunt && lookedAround < 360)
+            {
+                // Hunting: look all the way round while waiting, so monsters beside and behind the stop show up (they
+                // are chased as soon as they are seen). It waits until the circle is done.
+                cmd.TurnMs = TurnFor((Math.Sign(TurnRate) == 0 ? 1 : Math.Sign(TurnRate)) * 180, 1.0);
+                lookedAround += Math.Max(1, Math.Abs(TurnRate) * TickMs / 1000.0);
+                cmd.Status = Status += ": looking around";
+                if (now >= dwellUntil) dwellUntil = now + TickMs / 1000.0;
+            }
             if (now >= dwellUntil)
             {
                 dwellUntil = -1;
@@ -443,6 +453,7 @@ sealed class WalkBrain
             legLavaHits = 0;
             throughLava = false;
             dwellUntil = now + Math.Max(0.1, s.DwellSeconds);
+            lookedAround = 0;
             cmd.AttackGate = s.AttackAtStops;
             cmd.Status = Status = $"Reached stop {WaypointIndex + 1} of {map.Route.Count}";
             return;
