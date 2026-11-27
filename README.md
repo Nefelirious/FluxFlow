@@ -43,6 +43,8 @@ The code is public so anyone can check it. In short:
 
 ## What's in the Windows app
 
+The [**guide**](GUIDE.md) explains every feature and how to use it.
+
 | Page | What it does |
 |---|---|
 | Accounts | Add Roblox accounts (normal Roblox login window), launch several at once into a game or private server, see which ones are in a game. |
