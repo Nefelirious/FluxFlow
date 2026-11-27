@@ -17,3 +17,6 @@ webtest/fixtures/
 webtest/shots/
 webtest/__pycache__/
 .pytest_cache/
+# screenshots from the game (kept private; the tests that need them are skipped without them)
+tests/data/*.raw.gz
+mac/testdata/*.png

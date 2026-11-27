@@ -15,10 +15,18 @@ static class T
     public static double Hyp(double a, double b) => Math.Sqrt(a * a + b * b);
     public static double AngDiff(double a, double b) { double d = (a - b) % 360; if (d > 180) d -= 360; if (d < -180) d += 360; return d; }
 
+    /// <summary>
+    /// A test needs a picture from the game that this copy doesn't have. The game screenshots are kept out of the
+    /// public repository; tests that need them are cut short (and counted) instead of failing.
+    /// </summary>
+    sealed class NoPicture(string name) : Exception($"game picture {name} is not in this copy") { }
+    static int Skipped;
+
     /// <summary>Loads a test picture (tests/data/NAME.raw.gz: width, height, then B G R A pixels).</summary>
     public static PixFrame Load(string name)
     {
         string path = Path.Combine(AppContext.BaseDirectory, "data", name + ".raw.gz");
+        if (!File.Exists(path)) throw new NoPicture(name);
         using var gz = new System.IO.Compression.GZipStream(File.OpenRead(path), System.IO.Compression.CompressionMode.Decompress);
         using var mem = new MemoryStream();
         gz.CopyTo(mem);
@@ -62,9 +70,11 @@ static class T
         {
             if (only != "" && only != name) continue;
             Console.WriteLine("[" + name + "]");
-            try { fn(); } catch (Exception e) { Fail++; Console.WriteLine("  FAIL  exception: " + e.GetType().Name + ": " + e.Message + "\n" + e.StackTrace); }
+            try { fn(); }
+            catch (NoPicture e) { Skipped++; Console.WriteLine("  skip  the rest of this group: " + e.Message + " (the game screenshots stay out of the public repository)"); }
+            catch (Exception e) { Fail++; Console.WriteLine("  FAIL  exception: " + e.GetType().Name + ": " + e.Message + "\n" + e.StackTrace); }
         }
-        Console.WriteLine($"\n{Pass} passed, {Fail} failed");
+        Console.WriteLine($"\n{Pass} passed, {Fail} failed" + (Skipped > 0 ? $" ({Skipped} group(s) cut short: no game pictures)" : ""));
         return Fail == 0 ? 0 : 1;
     }
 

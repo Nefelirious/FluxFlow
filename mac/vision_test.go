@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"image/png"
 	"math"
 	"os"
@@ -10,6 +11,10 @@ import (
 func loadRaw(t *testing.T, name string) *Frame {
 	t.Helper()
 	file, err := os.Open("testdata/" + name + ".png")
+	if errors.Is(err, os.ErrNotExist) {
+		// The game screenshots are kept out of the public repository.
+		t.Skipf("game screenshot %s is not in this copy", name)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
