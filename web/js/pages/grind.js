@@ -173,6 +173,9 @@ function walkCard() {
     row('Back out of lava', toggle('walk.avoidLava'),
       'When "The lava burns!" shows, it backs out and learns a way around. Off: it runs straight through, which hurts ' +
       'less when your route has to cross lava.'),
+    row('Dash', toggle('walk.dash'),
+      'Presses the dash key on long walks and to cross lava. It remembers where lava burned you and dashes just before ' +
+      'it next time. Never while fighting.'),
     fineTuning(),
     el('p', 'note', 'Shift-Lock must be on: the character turns with the camera, and the minimap arrow shows where it ' +
       'faces. Where monsters come to you, make a route with just one marker where you want to stand and turn on Hunt: ' +
@@ -190,9 +193,12 @@ function fineTuning() {
     row('Stop at', stepper('walk.stopY')),
     row('Aim at', stepper('walk.aimX')),
     row('Stop is reached within', stepper('walk.reach', { suffix: ' px' })),
+    row('Dash key', keyField('walk.dashKey')),
+    row('Dash at most every', stepper('walk.dashEvery', { suffix: ' s' })),
     el('p', 'note', 'A higher Stop at stops closer to a monster. Aim at is where on the screen a monster straight ahead ' +
       'shows. Measured for a 2560x1440 window. At the start it turns the camera a little to learn how fast the arrow keys ' +
-      'turn; it only looks at the screen and presses W, S, Space and the arrow keys. If it does something odd, press F9 ' +
+      'turn; it only looks at the screen and presses W, S, Space, the arrow keys and (with Dash on) the dash key. Dash at ' +
+      'most every: the shadow lasts about 3 s and needs about 3 s to be ready again, so 6 s. If it does something odd, press F9 ' +
       'in the game and send the pictures from the debug folder.'),
   );
   more.append(summary, body);

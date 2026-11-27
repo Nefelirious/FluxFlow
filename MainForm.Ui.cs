@@ -177,6 +177,9 @@ partial class MainForm
             case "walk.hunt":
             case "walk.attackToo":
             case "walk.avoidLava":
+            case "walk.dash":
+            case "walk.dashKey":
+            case "walk.dashEvery":
             case "walk.stopY":
             case "walk.aimX":
             case "walk.reach":

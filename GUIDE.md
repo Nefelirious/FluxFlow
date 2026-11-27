@@ -69,12 +69,16 @@ They work from anywhere, also while the game is in front.
   must be in front. Options:
   - **Walk the stops:** in a loop, or back and forth.
   - **Wait at each stop:** a few seconds at every marker.
-  - **Hunt monsters I can see:** walks up to monsters and fights them. Use this in Purgatory.
+  - **Hunt monsters I can see:** walks up to monsters and fights them, charged ones too. Use this in Purgatory. At
+    each stop it turns all the way around once, so it also finds monsters beside and behind you.
   - **Turn on Auto-attack too:** clicks only when a monster is close, or at a stop.
   - **Smart hunting:** see below.
   - **Back out of lava:** off by default, so it runs straight through lava. That hurts the least when your route has
     to cross lava. When it's on, it backs out when "The lava burns!" shows and remembers the spot, so it walks around
     it on the next lap. If there is no way around, it walks through and warns you.
+  - **Dash:** off by default. Presses the dash key (Q) on long walks between stops and to cross lava. It remembers
+    where lava burned you, and next lap it dashes just before that spot, so the shadow covers the crossing. It never
+    dashes while fighting, waiting at a stop or near a stop.
 
   When it gets stuck, it jumps, backs up and goes around.
 
@@ -88,6 +92,8 @@ They work from anywhere, also while the game is in front.
     bigger number means it gets closer.
   - **Aim at (1230):** the spot from left to right on the screen that counts as straight ahead of your character.
   - **Stop is reached within (4 px):** how close to a marker counts as arrived.
+  - **Dash key (Q)** and **Dash at most every (6 s):** the shadow lasts about 3 s and needs about 3 s to be ready
+    again.
 - **Smart hunting (optional, only with Hunt):** learns how much XP each kind of monster gives and how long it takes to
   kill, and goes for the best XP per second first. **What smart hunting learned** shows the table, and **Forget**
   starts over.

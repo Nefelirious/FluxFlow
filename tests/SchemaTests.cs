@@ -44,11 +44,16 @@ static class SchemaTests
         s.ActiveRoute = 1;
 
         var names = SettingsSchema.All.Select(d => d.Name).ToList();
-        T.Check(names.Count == names.Distinct().Count() && names.Count == 52, "52 settings, no name twice", names.Count.ToString());
+        T.Check(names.Count == names.Distinct().Count() && names.Count == 55, "55 settings, no name twice", names.Count.ToString());
         var fresh = Settings.FromJson("{}"); fresh.Normalize();
         T.Check(!fresh.WalkAvoidLava && SettingsSchema.Export(fresh)["walk.avoidLava"] is false,
             "an older settings file walks straight through lava (Back out of lava starts off)");
-        T.Check(SettingsSchema.Describe() is System.Collections.IEnumerable d && d.Cast<object>().Count() == 52, "describe lists every setting");
+        var ex = SettingsSchema.Export(fresh);
+        T.Check(!fresh.WalkDash && ex["walk.dash"] is false && (string)ex["walk.dashKey"]! == "Q" && ex["walk.dashEvery"] is int every && every == 6,
+            "an older settings file: Dash starts off, on the Q key, at most every 6 s");
+        T.Check(!SettingsSchema.TryApply(s, "walk.dashEvery", J("2"), out _) && SettingsSchema.TryApply(s, "walk.dashEvery", J("8"), out _) && s.WalkDashEvery == 8,
+            "dash every: 3 s at least");
+        T.Check(SettingsSchema.Describe() is System.Collections.IEnumerable d && d.Cast<object>().Count() == 55, "describe lists every setting");
         var exported = SettingsSchema.Export(s);
         T.Check(names.All(exported.ContainsKey), "every setting is exported");
         var copy = new Settings(); copy.Normalize(); copy.ActiveRoute = 1;

@@ -22,6 +22,11 @@ namespace FluxFlow;
 ///    A leg of the route that still meets lava 12 times has lava it cannot get around (a lake or a river): it walks
 ///    straight through to the next stop, as V1.5 did; on later laps the first lava on that leg means straight through. While
 ///    hunting, monsters in a direction that led into lava are left alone for a while. Either way it raises the alarm.
+///  - Dash (optional): the game's dash key turns the character into a shadow for about 3 s that moves faster, then it
+///    needs about 3 s to be ready again. It dashes on long walks to the next stop (not when the stop is close, so it
+///    does not run past it) and when the lava warning shows. It remembers where the warning came on, and on later laps
+///    dashes just before that place, so the shadow covers the crossing (and saves the dash for it). Never while going
+///    for a monster, waiting at a stop or getting unstuck.
 /// </summary>
 sealed class WalkBrain
 {
@@ -35,6 +40,8 @@ sealed class WalkBrain
         public bool Hunt;                     // chase monsters that are seen
         public bool AttackAtStops = true;     // allow clicking while waiting at a stop
         public bool AvoidLava;                // back out of lava and learn a way around (off: walk straight through, as V1.5)
+        public bool Dash;                     // press the dash key (the game's shadow mode) on long walks and to cross lava
+        public double DashEvery = 6;          // at most this often (s): the shadow lasts about 3 s, then about 3 s cooldown
         public float ReachPx = 4f;            // a stop counts as reached this close (minimap pixels)
         public float StopBarY = 625f;         // chase until the monster's bar is this low on screen (2560x1440 scale)
         public float AimX = 1230f;            // the screen x where something straight ahead of the character shows
@@ -57,6 +64,7 @@ sealed class WalkBrain
     {
         public bool Forward, Back, Jump, AttackGate;
         public int TurnMs;                    // + hold RIGHT arrow this many ms, - hold LEFT arrow (never more than TickMs)
+        public bool Dash;                     // tap the dash key
         public string Status = "";
     }
 
@@ -154,6 +162,13 @@ sealed class WalkBrain
     int giveUpStop;                           // the stop it was walking to then
     readonly Queue<(double t, PointF p)> recentPos = new();
 
+    // dash
+    const double ShadowSeconds = 3;           // the game's dash (shadow mode) lasts about this long
+    double lastDashAt = -100;
+    readonly List<PointF> burnSpots = new();  // places on the route map where the lava warning came on (while Dash is on)
+    bool wasWarned;
+    (PointF From, PointF To, double Dist)? leg;   // set by FollowRoute while it walks towards a stop (this step)
+
     sealed record Phase(int Ticks, bool Fwd, bool Back, bool Jump, int TurnMsPerTick, string Name);
 
     public WalkBrain(Settings settings) { s = settings; }
@@ -177,6 +192,7 @@ sealed class WalkBrain
         double dt = lastNow < 0 ? TickMs / 1000.0 : Math.Max(0.001, now - lastNow);
         lastNow = now;
         var cmd = new Cmd();
+        leg = null;
         bool chasedLastStep = Chasing != null;
         Chasing = null;
 
@@ -293,6 +309,7 @@ sealed class WalkBrain
         }
 
         DetectStuck(cmd);
+        if (s.Dash) Dash(cmd, o);
         if (cmd.Forward && !lavaMove) fwdSinceBack++;
         Finish(cmd);
         return cmd;
@@ -373,7 +390,8 @@ sealed class WalkBrain
                 if (Pos.HasValue && lastForward && lastForwardTicks > 2)
                 {
                     double v = Dist(np.X - Pos.Value.X, np.Y - Pos.Value.Y) / dt;
-                    if (v > 2 && v < 16) speed += (v - speed) * 0.03;
+                    // (not in the dash's shadow: it moves faster then, and that is not the walking speed)
+                    if (v > 2 && v < 16 && now - lastDashAt > ShadowSeconds + 0.3) speed += (v - speed) * 0.03;
                 }
                 Pos = np;
                 lastFixTime = now;
@@ -459,12 +477,54 @@ sealed class WalkBrain
             return;
         }
 
+        leg = (pos, target, dist);
         PointF aim = s.AvoidLava ? AroundLava(pos, target) : target;
         double desired = Norm(Math.Atan2(aim.X - pos.X, -(aim.Y - pos.Y)) * 180 / Math.PI);
         SteerTo(cmd, desired, 30);
         cmd.Status = Status = throughLava
             ? $"Lava! No way around it found: walking straight through to stop {WaypointIndex + 1} of {map.Route.Count}"
             : $"Walking to stop {WaypointIndex + 1} of {map.Route.Count} ({dist:0} px away)" + (detourSide != 0 ? ", around lava" : "");
+    }
+
+    // ------------------------------------------------------------------ dash
+    void Dash(Cmd cmd, Obs o)
+    {
+        bool warnedNow = o.InLava && !wasWarned;
+        wasWarned = o.InLava;
+        if (warnedNow && Pos.HasValue && !Lost && !burnSpots.Any(p => Dist(p.X - Pos.Value.X, p.Y - Pos.Value.Y) < 2))
+        {
+            burnSpots.Add(Pos.Value);
+            if (burnSpots.Count > 200) burnSpots.RemoveAt(0);
+        }
+
+        bool ready = now - lastDashAt >= Math.Max(ShadowSeconds, s.DashEvery);
+        if (ready && cmd.Forward && !cmd.Back && curPhase == null && recovery.Count == 0 && Chasing == null && dwellUntil < 0)
+        {
+            bool go = o.InLava;                               // burning now: dash through the rest of it
+            if (!go && leg is var (from, to, dist))
+            {
+                double? ahead = s.AvoidLava && !throughLava ? null : LavaAhead(from, to, dist);
+                if (ahead is double a && a <= speed * 0.6) go = true;               // just before lava it met here before
+                else if (ahead is double b && b < speed * s.DashEvery * 1.5) go = false;   // keep the dash for that lava
+                else go = dist > speed * ShadowSeconds * 2;   // a long way to the stop: the shadow will not run past it
+            }
+            if (go) { cmd.Dash = true; lastDashAt = now; }
+        }
+        if (now - lastDashAt < ShadowSeconds && cmd.Status.Length > 0) cmd.Status += " (dashing)";
+    }
+
+    /// <summary>How far along the way from <paramref name="from"/> to the stop the first remembered lava place is (null = none in the way).</summary>
+    double? LavaAhead(PointF from, PointF to, double dist)
+    {
+        if (burnSpots.Count == 0 || dist < 1) return null;
+        double ux = (to.X - from.X) / dist, uy = (to.Y - from.Y) / dist;
+        double? best = null;
+        foreach (PointF p in burnSpots)
+        {
+            double ax = p.X - from.X, ay = p.Y - from.Y, along = ax * ux + ay * uy, side = Math.Abs(-ax * uy + ay * ux);
+            if (along >= -1 && along <= dist && side < 4 && (best == null || along < best)) best = along;
+        }
+        return best;
     }
 
     // ------------------------------------------------------------------ lava

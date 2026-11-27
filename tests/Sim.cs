@@ -20,7 +20,14 @@ sealed class WalkSim
     public List<RectangleF> Lava = new();        // hurts while standing in it (the game shows a warning)
     public double LavaSeconds; public int LavaEntries;
     public double WarningStays;                  // the warning stays on screen this long (s) after leaving the lava
-    bool wasInLava;
+    // The dash key (the game's shadow mode): faster for a few seconds, then a cooldown. Lava does not burn in the shadow.
+    public double DashSpeedUp = 1.7, DashSeconds = 3, DashCooldown = 3;
+    public int Dashes, DashesWasted;             // dashes that worked, and presses while it was not ready
+    public double BurnSeconds;                   // seconds in lava outside the shadow (what costs health)
+    public bool LastDash;                        // the walker pressed the dash key on the last tick
+    double shadowUntil = -1, dashReadyAt;
+    public bool InShadow => Now < shadowUntil;
+    bool wasInLava, wasBurning;
     double warningUntil = -1;
     public bool InLava => Lava.Any(r => r.Contains((float)X, (float)Y));
     public List<(double x, double y, double hp, double respawnAt)> Mobs = new();
@@ -54,7 +61,7 @@ sealed class WalkSim
             }
         o.PinOffsets = offs;
         o.Bars = VisibleBars();
-        o.InLava = InLava || Now < warningUntil;
+        o.InLava = (InLava && !InShadow) || Now < warningUntil;
         return o;
     }
 
@@ -97,6 +104,12 @@ sealed class WalkSim
     public void Apply(WalkBrain.Cmd c, double dt)
     {
         LastTurnMs = c.TurnMs;
+        LastDash = c.Dash;
+        if (c.Dash)
+        {
+            if (Now >= dashReadyAt) { shadowUntil = Now + DashSeconds; dashReadyAt = shadowUntil + DashCooldown; Dashes++; }
+            else DashesWasted++;
+        }
         if (CameraWorks) Heading = Norm(Heading + RightKeyRate * c.TurnMs / 1000.0);
         if (c.Jump) jumpUntil = Now + 0.6;
         bool jumping = Now < jumpUntil;
@@ -104,7 +117,8 @@ sealed class WalkSim
         if (v != 0)
         {
             double hr = Heading * Math.PI / 180;
-            double nx = X + Math.Sin(hr) * Speed * v * dt, ny = Y - Math.Cos(hr) * Speed * v * dt;
+            double sp = Speed * (InShadow ? DashSpeedUp : 1);
+            double nx = X + Math.Sin(hr) * sp * v * dt, ny = Y - Math.Cos(hr) * sp * v * dt;
             if (!Blocked(nx, ny, jumping)) { X = nx; Y = ny; if (c.Forward) ForwardSeconds += dt; }
         }
         // attacking: only hits a monster within 6 studs in front
@@ -128,11 +142,13 @@ sealed class WalkSim
             }
             if (!hit) GateClicksOutOfRange++;
         }
-        bool lava = InLava;
+        bool lava = InLava, burning = lava && !InShadow;
         if (lava) LavaSeconds += dt;
+        if (burning) BurnSeconds += dt;
         if (lava && !wasInLava) LavaEntries++;
-        if (!lava && wasInLava) warningUntil = Now + dt + WarningStays;
+        if (!burning && wasBurning) warningUntil = Now + dt + WarningStays;
         wasInLava = lava;
+        wasBurning = burning;
         Now += dt;
         for (int i = 0; i < Mobs.Count; i++)
             if (Mobs[i].hp <= 0 && Now >= Mobs[i].respawnAt)

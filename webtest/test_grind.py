@@ -80,3 +80,11 @@ def test_back_out_of_lava_switch(app):
     a = app.open('busy'); a.goto('grind')
     a.click('[data-setting="walk.avoidLava"]')
     assert a.sent[-1] == {'t': 'set', 'name': 'walk.avoidLava', 'value': True}
+def test_dash_switch_key_and_every(app):
+    a = app.open('busy'); a.goto('grind')
+    a.click('[data-setting="walk.dash"]')
+    assert a.sent[-1] == {'t': 'set', 'name': 'walk.dash', 'value': True}
+    a.click('#card-walk details.more summary')
+    assert a.text('[data-setting="walk.dashKey"]') == 'Key: Q'
+    a.click('[data-setting="walk.dashEvery"] .plus')
+    assert a.sent[-1] == {'t': 'set', 'name': 'walk.dashEvery', 'value': 7}

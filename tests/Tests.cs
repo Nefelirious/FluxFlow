@@ -7,7 +7,7 @@ static class T
     public static int Pass, Fail;
     public static void Check(bool ok, string name, string detail = "")
     {
-        if (ok) { Pass++; Console.WriteLine("  ok    " + name); }
+        if (ok) { Pass++; Console.WriteLine("  ok    " + name + (Environment.GetEnvironmentVariable("SHOW") == "1" && detail.Length > 0 ? "   -> " + detail : "")); }
         else { Fail++; Console.WriteLine("  FAIL  " + name + (detail.Length > 0 ? "   -> " + detail : "")); }
     }
     public static void Near(double got, double want, double tol, string name) =>

@@ -60,6 +60,9 @@ sealed class Settings
     public int WalkAimX { get; set; } = 1230;             // screen x where something straight ahead of the character shows
     public bool WalkSmartHunt { get; set; } = false;      // go for the monsters worth the most XP per second (opt-in)
     public bool WalkAvoidLava { get; set; } = false;      // back out of lava and learn a way around (off: walk straight through)
+    public bool WalkDash { get; set; } = false;           // press the dash key on long walks and to cross lava
+    public int WalkDashKey { get; set; } = 0;             // System.Windows.Forms.Keys value (0 = not set yet: Q)
+    public int WalkDashEvery { get; set; } = 6;           // at most this often (s): shadow about 3 s + cooldown about 3 s
     public MobBook.Saved? MobBook { get; set; }           // what smart hunting has learned about monster types
 
     // ---- Not saved: they only live while the app runs
@@ -94,6 +97,7 @@ sealed class Settings
         ActiveRoute = Math.Clamp(ActiveRoute, 0, Routes.Count - 1);
 
         if (AfkKey == 0) AfkKey = 0x20;   // Space
+        if (WalkDashKey == 0) WalkDashKey = 0x51;   // Q
     }
 
     public static Settings Load() => LoadFrom(FilePath);

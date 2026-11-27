@@ -33,6 +33,10 @@ sealed class AutoWalker : IDisposable
     public bool SmartHunt { get; set; }
     /// <summary>Back out of lava when "The lava burns!" shows and learn a way around. Off: walk straight through.</summary>
     public bool AvoidLava { get; set; }
+    /// <summary>Press <see cref="DashKey"/> (the game's shadow mode) on long walks and to cross lava, at most every <see cref="DashEvery"/> s.</summary>
+    public bool Dash { get; set; }
+    public Keys DashKey { get; set; } = Keys.Q;
+    public double DashEvery { get; set; } = 6;
     /// <summary>What smart hunting has learned. It keeps learning while Hunt is on, even with SmartHunt off.</summary>
     public MobBook Book { get; set; } = new();
     /// <summary>All XP gained so far by the XP counter, or null while the XP counter is off (then nothing is learned).</summary>
@@ -149,6 +153,8 @@ sealed class AutoWalker : IDisposable
                     cfg.Hunt = Hunt;
                     cfg.AttackAtStops = AttackAtStops;
                     cfg.AvoidLava = AvoidLava;
+                    cfg.Dash = Dash;
+                    cfg.DashEvery = DashEvery;
                     cfg.ReachPx = ReachPx;
                     cfg.StopBarY = StopBarY;
                     cfg.AimX = AimX;
@@ -164,7 +170,7 @@ sealed class AutoWalker : IDisposable
                         obs.Heading = mini.HeadingDeg;
                         obs.PinOffsets = mini.Pins.Select(p => new PointF(p.X - MinimapReader.Center.X, p.Y - MinimapReader.Center.Y)).ToList();
                     }
-                    obs.InLava = AvoidLava && ReadLava(client);
+                    obs.InLava = (AvoidLava || Dash) && ReadLava(client);   // Dash: the warning says when to dash
                     if (Hunt && tick % 2 == 0)
                     {
                         lastBars = ReadBars(client);
@@ -266,6 +272,8 @@ sealed class AutoWalker : IDisposable
             AntiAfk.SendScanCode(ScanSpace, keyUp: true);
         }
 
+        if (cmd.Dash) TapKey(DashKey);
+
         if (cmd.TurnMs != 0)
         {
             ushort scan = cmd.TurnMs > 0 ? ScanRight : ScanLeft;
@@ -273,6 +281,18 @@ sealed class AutoWalker : IDisposable
             try { Thread.Sleep(Math.Abs(cmd.TurnMs)); }
             finally { AntiAfk.SendScanCode(scan, keyUp: true, extended: true); }
         }
+    }
+
+    /// <summary>Taps any key (a System.Windows.Forms.Keys value) by its hardware scan code, as the other tools do.</summary>
+    static void TapKey(Keys key)
+    {
+        uint mapped = MapVirtualKeyW((uint)key, 4);   // MAPVK_VK_TO_VSC_EX: scan code, 0xE0 prefix for extended keys
+        ushort scan = (ushort)(mapped & 0xFF);
+        if (scan == 0) return;
+        bool extended = (mapped & 0xFF00) is 0xE000 or 0xE100;
+        AntiAfk.SendScanCode(scan, keyUp: false, extended);
+        try { Thread.Sleep(30); }
+        finally { AntiAfk.SendScanCode(scan, keyUp: true, extended); }
     }
 
     static void SetKey(ushort scan, bool extended, bool want, ref bool isDown)
@@ -446,6 +466,7 @@ sealed class AutoWalker : IDisposable
     // ------------------------------------------------------------------ Windows calls
 
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint uCode, uint uMapType);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpiContext);
     [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint uPeriod);

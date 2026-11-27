@@ -339,6 +339,61 @@ static class BrainTests
             T.Check(turningWhileWaiting == 0, "without Hunt it does not turn while waiting at a stop", $"{turningWhileWaiting} tick(s) turning");
         }
 
+        // 14 -------------------------------------------------------------- the dash key (the game's shadow mode)
+        {
+            // long legs: dashing gets round the route faster. It never presses again before the dash is ready.
+            (WalkSim sim, WalkBrain brain) Laps(bool dash)
+            {
+                var (map, sim) = Course();
+                sim.X = 90; sim.Y = -20;
+                map.Route.AddRange(new[] { 1, 2, 3 });       // B, C, D: legs of about 100, 108 and 143 px
+                var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 0.5, AttackAtStops = false, Dash = dash });
+                sim.Run(brain, 240);
+                return (sim, brain);
+            }
+            var (plainSim, plain) = Laps(false);
+            var (dashSim, dashed) = Laps(true);
+            T.Check(plainSim.Dashes + plainSim.DashesWasted == 0, "dash off: it never presses the dash key", $"{plainSim.Dashes + plainSim.DashesWasted} press(es)");
+            T.Check(dashed.Laps > plain.Laps && dashSim.Dashes >= 10, "dash on: more laps in the same time",
+                $"laps {dashed.Laps} with dash ({dashSim.Dashes} dashes), {plain.Laps} without");
+            T.Check(dashSim.DashesWasted == 0, "dash on: never pressed again before it is ready", $"{dashSim.DashesWasted} wasted press(es)");
+
+            // hunting: never dashes while going for a monster or while waiting at a stop
+            {
+                var (map, sim) = Course();
+                sim.X = 90; sim.Y = -20;
+                foreach (var m in new[] { (120.0, 20.0), (100.0, 100.0), (20.0, 90.0) }) sim.Mobs.Add((m.Item1, m.Item2, 1.0, 0));
+                map.Route.AddRange(new[] { 1, 2, 3 });
+                var brain = new WalkBrain(new WalkBrain.Settings { Map = map, Hunt = true, DwellSeconds = 1, AttackAtStops = false, Dash = true });
+                int badDashes = 0;
+                sim.OnTick = (b, dt) => { if (sim.LastDash && (b.Chasing != null || b.Status.StartsWith("Waiting"))) badDashes++; };
+                sim.Run(brain, 240);
+                T.Check(sim.Kills >= 3 && badDashes == 0, "dash on, hunting: never dashes while chasing or waiting at a stop",
+                    $"{badDashes} bad dash(es), {sim.Kills} kills, {sim.Dashes} dashes");
+            }
+
+            // lava across the route (Back out of lava off): it dashes when the warning shows, remembers the place, and
+            // on later laps dashes just before it, so the shadow covers the crossing
+            (WalkSim sim, WalkBrain brain) Crossings(bool dash)
+            {
+                var (map, sim) = Course();
+                sim.X = 90; sim.Y = -20;
+                sim.Lava.Add(new RectangleF(60, 12, 140, 20));   // a strip across the leg from B (90,-20) to C (150,60)
+                map.Route.AddRange(new[] { 1, 2 });
+                var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 0.5, AttackAtStops = false, Dash = dash });
+                sim.Run(brain, 900, () => brain.Laps >= 8);
+                return (sim, brain);
+            }
+            var (burnSim, _) = Crossings(false);
+            var (shadowSim, shadowBrain) = Crossings(true);
+            T.Check(shadowBrain.Laps >= 8 && shadowSim.LavaEntries >= 8, "dash on, lava on the route: it still walks the route through it",
+                $"laps {shadowBrain.Laps}, {shadowSim.LavaEntries} crossing(s)");
+            T.Check(shadowSim.BurnSeconds <= 0.3 * burnSim.BurnSeconds, "dash on, lava on the route: far less time burning",
+                $"{shadowSim.BurnSeconds:0.0} s burning with dash, {burnSim.BurnSeconds:0.0} s without");
+            T.Check(shadowSim.DashesWasted == 0 && shadowBrain.LavaHits == 0, "dash on, lava on the route: no wasted presses, no backing out",
+                $"{shadowSim.DashesWasted} wasted, {shadowBrain.LavaHits} back-outs");
+        }
+
         // 12 -------------------------------------------------------------- lava, with "Back out of lava" off (the default)
         {
             // When a route has to cross lava, backing out and trying again costs far more health than running through.
