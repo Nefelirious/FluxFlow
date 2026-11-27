@@ -1,5 +1,5 @@
 def test_pins_and_order_are_drawn(app):
-    a = app.open('busy'); a.goto('route'); a.wait_for('#route-map .scan')   # the map draws once it has its size
+    a = app.open('busy'); a.goto('route'); a.wait_for('#route-map .scan'); a.wait_for('#route-map .pin')   # the map draws once it has its size
     assert a.count('#route-map .pin') == 6 and a.texts('#route-map .pin.on text') == ['1', '2', '3', '4'] and a.has('#route-map .scan')
 def test_clicking_a_pin_toggles_it(app):
     a = app.open('busy'); a.goto('route'); a.wait_for('#route-map .pin[data-pin="1"]'); a.click('#route-map .pin[data-pin="1"]')
@@ -24,3 +24,6 @@ def test_pins_are_22_px_and_the_map_height_is_capped(app):
         boxes = a.page.locator('#route-map .pin circle').evaluate_all('els => els.map(e => e.getBoundingClientRect().width)')
         assert len(boxes) == 6 and all(abs(w - 22) <= 1 for w in boxes), boxes
         assert a.page.locator('#route-map').bounding_box()['height'] <= 320
+def test_scan_ring_stays_hidden_until_the_map_is_drawn(app):
+    a = app.open('busy')   # the Route page isn't shown yet, so its map has no size and isn't drawn
+    assert a.attr('#route-map .scan', 'visibility') == 'hidden'

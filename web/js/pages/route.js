@@ -113,7 +113,7 @@ function routeMap() {
   const empty = el('p', 'route-empty', EMPTY);
   const canvas = svg('svg', { class: 'route-svg', role: 'group', 'aria-label': 'Route map' });
   const lines = svg('g');
-  const ring = svg('circle', { class: 'scan', r: RING_R });
+  const ring = svg('circle', { class: 'scan', r: RING_R, visibility: 'hidden' });   // shown once the map is drawn
   const pinsLayer = svg('g');
   canvas.append(lines, ring, pinsLayer);
   root.append(empty, canvas);
