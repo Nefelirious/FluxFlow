@@ -50,6 +50,7 @@ static class T
             ("mobs", MobTests),
             ("crop", CropTests),
             ("lava", LavaTests),
+            ("charged", ChargedTests),
             ("scaled", ScaledTests),
             ("route", RouteTests.Run),
             ("brain", BrainTests.Run),
@@ -221,6 +222,63 @@ static class T
             Console.WriteLine($"  info  bringing a 2560x{h} band to 2560x1160: {best:0.0} ms");
             Check(best < 5, $"the monster band of a 2560x{h + 280} window is ready in a few ms (not 20-30)", $"{best:0.0} ms");
         }
+    }
+
+    // ------------------------------------------------------------------------------------------------ charged monsters
+    /// <summary>
+    /// Draws a monster bar like the game's (131 px wide, lines 14 px apart, red fill between). A "charged" monster (a
+    /// mutation) has steel-blue frame lines instead of orange ones; the colours are measured from the tester's pictures.
+    /// </summary>
+    static void DrawBar(PixFrame f, int x0, int top, bool charged, double hp = 1.0)
+    {
+        (int r, int g, int b) line = charged ? (56, 94, 123) : (97, 25, 0), bottom = charged ? (53, 92, 119) : (86, 23, 0);
+        for (int x = x0; x < x0 + 131; x++)
+        {
+            f.Set(x, top, line.r, line.g, line.b);
+            f.Set(x, top + 1, 121, 37, 31);
+            bool filled = x < x0 + 131 * hp;
+            for (int y = top + 2; y <= top + 12; y++)
+            {
+                int red = 132 - (y - top - 2) * 4;   // brighter at the top, as in the game
+                if (filled) f.Set(x, y, red, 12, 12); else f.Set(x, y, 30, 4, 4);
+            }
+            f.Set(x, top + 13, charged ? 44 : 69, charged ? 50 : 5, charged ? 66 : 0);
+            f.Set(x, top + 14, bottom.r, bottom.g, bottom.b);
+        }
+    }
+
+    static void ChargedTests()
+    {
+        // pretend pictures (these run everywhere)
+        var f = new PixFrame(900, 300);
+        DrawBar(f, 100, 100, charged: true);
+        DrawBar(f, 500, 120, charged: false, hp: 0.5);
+        var bars = MobFinder.Find(f);
+        string got = string.Join(" ", bars.Select(b => $"({b.CenterX:0},{b.TopY:0} hp {b.Hp:0.00})"));
+        Check(bars.Any(b => Math.Abs(b.CenterX - 165) <= 4 && Math.Abs(b.TopY - 100) <= 2 && b.Hp >= 0.95),
+            "a charged monster's bar (blue frame lines) is found", got);
+        Check(bars.Any(b => Math.Abs(b.CenterX - 565) <= 4 && Math.Abs(b.TopY - 120) <= 2 && Math.Abs(b.Hp - 0.5) <= 0.06),
+            "a normal bar next to it is still found, with its health", got);
+        Check(bars.Count == 2, "nothing else is found", got);
+
+        // the cyan glow under a charged monster, and blue lines with no red between them, are not bars
+        var glow = new PixFrame(600, 200);
+        for (int y = 40; y < 120; y++) for (int x = 60; x < 420; x++) glow.Set(x, y, 70, 190, 205);
+        for (int x = 100; x < 231; x++) { glow.Set(x, 150, 56, 94, 123); glow.Set(x, 164, 53, 92, 119); }
+        Check(MobFinder.Find(glow).Count == 0, "the cyan glow and empty blue lines are not taken for bars",
+            MobFinder.Find(glow).Count.ToString());
+
+        // the tester's pictures of charged monsters (kept out of the public repository)
+        var ch1 = MobFinder.Find(Load("ch1"));
+        Check(ch1.Count == 2 && ch1.Any(b => Math.Abs(b.CenterX - 177) <= 6 && Math.Abs(b.TopY - 102) <= 2)
+            && ch1.Any(b => Math.Abs(b.CenterX - 521.5f) <= 6 && Math.Abs(b.TopY - 100) <= 2),
+            "ch1: both Charged Imps are found", string.Join(" ", ch1.Select(b => $"({b.CenterX:0},{b.TopY:0})")));
+        var ch2 = MobFinder.Find(Load("ch2"));
+        Check(ch2.Count == 1 && Math.Abs(ch2[0].CenterX - 237.5f) <= 6 && Math.Abs(ch2[0].TopY - 92) <= 2,
+            "ch2: the Charged Hellhound is found", string.Join(" ", ch2.Select(b => $"({b.CenterX:0},{b.TopY:0})")));
+        var ch3 = MobFinder.Find(Load("ch3"));
+        Check(ch3.Count == 1 && Math.Abs(ch3[0].CenterX - 230.5f) <= 6 && Math.Abs(ch3[0].TopY - 85) <= 2,
+            "ch3: the Charged Damned Knight is found", string.Join(" ", ch3.Select(b => $"({b.CenterX:0},{b.TopY:0})")));
     }
 
     // ------------------------------------------------------------------------------------------------ lava warning

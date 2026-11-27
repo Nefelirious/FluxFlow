@@ -26,7 +26,11 @@ static class MobFinder
     // The bars are lit by the scene, so their brightness changes a lot: dark red in Purgatory's event light, bright orange
     // next to a burning tree. Only the hue is checked. The frame is orange: green between 17% and 78% of red, almost no
     // blue. The fill is red: green under a quarter of red.
-    static bool IsFrame(int r, int g, int b) => r >= 70 && b * 8 <= r + 8 && g * 100 >= r * 17 && g * 100 <= r * 78;
+    // A "charged" monster (a mutation) has steel-blue frame lines instead (about 56,94,123): blue strongest, green about
+    // three quarters of it, red about half. The cyan glow under charged monsters is greener (green nearly equal to blue).
+    static bool IsFrame(int r, int g, int b) =>
+        (r >= 70 && b * 8 <= r + 8 && g * 100 >= r * 17 && g * 100 <= r * 78) ||
+        (b >= 80 && b <= 170 && g * 100 >= b * 62 && g * 100 <= b * 88 && r * 100 >= b * 30 && r * 100 <= b * 70);
     static bool IsFill(int r, int g, int b) => r >= 80 && g * 4 <= r && b * 5 <= r;
     static float Orange(int r, int g) => r <= 0 ? 0f : g / (float)r;
 
