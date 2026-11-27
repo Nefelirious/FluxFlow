@@ -170,6 +170,9 @@ function walkCard() {
     row('Hunt monsters I can see', toggle('walk.hunt'), 'Walks up to them. Use this in Purgatory.'),
     row('Turn on Auto-attack too', toggle('walk.attackToo'), 'It only clicks when a monster is close, or at a stop.'),
     row('Smart hunting', toggle('walk.smart'), 'Best XP per second first. Only while Hunt is on.'),
+    row('Back out of lava', toggle('walk.avoidLava'),
+      'When "The lava burns!" shows, it backs out and learns a way around. Off: it runs straight through, which hurts ' +
+      'less when your route has to cross lava.'),
     fineTuning(),
     el('p', 'note', 'Shift-Lock must be on: the character turns with the camera, and the minimap arrow shows where it ' +
       'faces. Where monsters come to you, make a route with just one marker where you want to stand and turn on Hunt: ' +

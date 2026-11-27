@@ -72,9 +72,11 @@ They work from anywhere, also while the game is in front.
   - **Hunt monsters I can see:** walks up to monsters and fights them. Use this in Purgatory.
   - **Turn on Auto-attack too:** clicks only when a monster is close, or at a stop.
   - **Smart hunting:** see below.
+  - **Back out of lava:** off by default, so it runs straight through lava. That hurts the least when your route has
+    to cross lava. When it's on, it backs out when "The lava burns!" shows and remembers the spot, so it walks around
+    it on the next lap. If there is no way around, it walks through and warns you.
 
-  If it walks into lava ("The lava burns!"), it backs out and remembers the spot, so it walks around it on the next lap.
-  If there is no way around, it walks through and warns you. When it gets stuck, it jumps, backs up and goes around.
+  When it gets stuck, it jumps, backs up and goes around.
 
   **How to:** make a route on the **Route** page → turn on Shift-Lock in the game → choose the options → press **F6**.
 

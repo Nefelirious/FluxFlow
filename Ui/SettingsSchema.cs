@@ -89,6 +89,7 @@ static class SettingsSchema
         });
         Bool("walk.attackToo", "Attack while walking", s => s.WalkAttack, (s, v) => s.WalkAttack = v);
         Bool("walk.smart", "Smart hunt", s => s.WalkSmartHunt, (s, v) => s.WalkSmartHunt = v);
+        Bool("walk.avoidLava", "Back out of lava", s => s.WalkAvoidLava, (s, v) => s.WalkAvoidLava = v);
         Int("walk.stopY", "The stop line", 450, 760, s => s.WalkStopBarY, (s, v) => s.WalkStopBarY = v, 5);
         Int("walk.aimX", "The aim position", 1000, 1400, s => s.WalkAimX, (s, v) => s.WalkAimX = v, 10);
         Int("walk.reach", "The reach", 1, 20, s => s.WalkReachPx, (s, v) => s.WalkReachPx = v);

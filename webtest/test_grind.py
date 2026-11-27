@@ -75,3 +75,8 @@ def test_a_refused_number_goes_back_to_the_apps_after_enter(app):
     a.fill_without_leaving(f, '12'); a.press(f, 'Enter')
     assert a.sent[-1] == {'t': 'set', 'name': 'walk.dwell', 'value': 12}
     a.push_scenario('idle'); assert a.value(f) == '3'    # the app kept 3, and the field still has the focus
+
+def test_back_out_of_lava_switch(app):
+    a = app.open('busy'); a.goto('grind')
+    a.click('[data-setting="walk.avoidLava"]')
+    assert a.sent[-1] == {'t': 'set', 'name': 'walk.avoidLava', 'value': True}

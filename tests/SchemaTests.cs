@@ -44,8 +44,11 @@ static class SchemaTests
         s.ActiveRoute = 1;
 
         var names = SettingsSchema.All.Select(d => d.Name).ToList();
-        T.Check(names.Count == names.Distinct().Count() && names.Count == 51, "51 settings, no name twice", names.Count.ToString());
-        T.Check(SettingsSchema.Describe() is System.Collections.IEnumerable d && d.Cast<object>().Count() == 51, "describe lists every setting");
+        T.Check(names.Count == names.Distinct().Count() && names.Count == 52, "52 settings, no name twice", names.Count.ToString());
+        var fresh = Settings.FromJson("{}"); fresh.Normalize();
+        T.Check(!fresh.WalkAvoidLava && SettingsSchema.Export(fresh)["walk.avoidLava"] is false,
+            "an older settings file walks straight through lava (Back out of lava starts off)");
+        T.Check(SettingsSchema.Describe() is System.Collections.IEnumerable d && d.Cast<object>().Count() == 52, "describe lists every setting");
         var exported = SettingsSchema.Export(s);
         T.Check(names.All(exported.ContainsKey), "every setting is exported");
         var copy = new Settings(); copy.Normalize(); copy.ActiveRoute = 1;

@@ -34,6 +34,7 @@ sealed class WalkBrain
         public double DwellSeconds = 3;       // wait this long at every stop
         public bool Hunt;                     // chase monsters that are seen
         public bool AttackAtStops = true;     // allow clicking while waiting at a stop
+        public bool AvoidLava;                // back out of lava and learn a way around (off: walk straight through, as V1.5)
         public float ReachPx = 4f;            // a stop counts as reached this close (minimap pixels)
         public float StopBarY = 625f;         // chase until the monster's bar is this low on screen (2560x1440 scale)
         public float AimX = 1230f;            // the screen x where something straight ahead of the character shows
@@ -200,7 +201,7 @@ sealed class WalkBrain
         while (huntLavaTimes.Count > 0 && now - huntLavaTimes.Peek() > 240) huntLavaTimes.Dequeue();
         if (o.Bars != null)
         {
-            IReadOnlyList<MobFinder.Bar> bars = lavaWays.Count == 0 ? o.Bars : o.Bars.Where(b => !TowardLava(b)).ToList();
+            IReadOnlyList<MobFinder.Bar> bars = lavaWays.Count == 0 || !s.AvoidLava ? o.Bars : o.Bars.Where(b => !TowardLava(b)).ToList();
             if (bars.Count > 0) { target = PickTarget(bars); targetTime = now; }
             else if (o.Bars.Count > 0 || now - targetTime > 0.8) target = null;
         }
@@ -242,8 +243,11 @@ sealed class WalkBrain
         bool haveRoute = s.Map != null && s.Map.Route.Count > 0;
 
         // ---- lava: the game's warning is on screen. Back out (again, if one go was not enough).
-        if (o.InLava && !wasInLava) MeetLava(haveRoute, chasedLastStep);
-        else if (o.InLava && !throughLava && curPhase == null && recovery.Count == 0)
+        // With AvoidLava off the warning is ignored and it walks straight through, as V1.5 did: where a route has to
+        // cross lava, backing out and trying again costs far more health than running across.
+        bool inLava = s.AvoidLava && o.InLava;
+        if (inLava && !wasInLava) MeetLava(haveRoute, chasedLastStep);
+        else if (inLava && !throughLava && curPhase == null && recovery.Count == 0)
         {
             // Still on screen after backing out. The warning may stay up a moment after leaving the lava, so this goes by
             // time: walked forward again about as far as it backed out = it may be back in (a new hit); otherwise back out
@@ -251,7 +255,7 @@ sealed class WalkBrain
             if (fwdSinceBack >= 6) MeetLava(haveRoute, chasedLastStep);
             else if (now - lavaBackAt > BackOutTicks * TickMs / 1000.0 + 0.5 && lavaBacks < 3) BackOutOfLava(haveRoute);
         }
-        wasInLava = o.InLava;
+        wasInLava = inLava;
 
         // ---- 3. what to do
 
@@ -444,7 +448,7 @@ sealed class WalkBrain
             return;
         }
 
-        PointF aim = AroundLava(pos, target);
+        PointF aim = s.AvoidLava ? AroundLava(pos, target) : target;
         double desired = Norm(Math.Atan2(aim.X - pos.X, -(aim.Y - pos.Y)) * 180 / Math.PI);
         SteerTo(cmd, desired, 30);
         cmd.Status = Status = throughLava

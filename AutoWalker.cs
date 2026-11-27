@@ -31,6 +31,8 @@ sealed class AutoWalker : IDisposable
     public float AimX { get; set; } = 1230f;
     /// <summary>Smart hunting: go for the monster worth the most XP per second (see MobBook) instead of the nearest.</summary>
     public bool SmartHunt { get; set; }
+    /// <summary>Back out of lava when "The lava burns!" shows and learn a way around. Off: walk straight through.</summary>
+    public bool AvoidLava { get; set; }
     /// <summary>What smart hunting has learned. It keeps learning while Hunt is on, even with SmartHunt off.</summary>
     public MobBook Book { get; set; } = new();
     /// <summary>All XP gained so far by the XP counter, or null while the XP counter is off (then nothing is learned).</summary>
@@ -146,6 +148,7 @@ sealed class AutoWalker : IDisposable
                     cfg.DwellSeconds = DwellSeconds;
                     cfg.Hunt = Hunt;
                     cfg.AttackAtStops = AttackAtStops;
+                    cfg.AvoidLava = AvoidLava;
                     cfg.ReachPx = ReachPx;
                     cfg.StopBarY = StopBarY;
                     cfg.AimX = AimX;
@@ -161,7 +164,7 @@ sealed class AutoWalker : IDisposable
                         obs.Heading = mini.HeadingDeg;
                         obs.PinOffsets = mini.Pins.Select(p => new PointF(p.X - MinimapReader.Center.X, p.Y - MinimapReader.Center.Y)).ToList();
                     }
-                    obs.InLava = ReadLava(client);
+                    obs.InLava = AvoidLava && ReadLava(client);
                     if (Hunt && tick % 2 == 0)
                     {
                         lastBars = ReadBars(client);

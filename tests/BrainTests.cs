@@ -204,7 +204,7 @@ static class BrainTests
             sim.X = 90; sim.Y = -20;
             sim.Lava.Add(pool);                    // right across the straight line from B (90,-20) to C (150,60)
             map.Route.AddRange(new[] { 1, 2 });
-            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 0.5, AttackAtStops = false });
+            var brain = new WalkBrain(new WalkBrain.Settings { AvoidLava = true, Map = map, DwellSeconds = 0.5, AttackAtStops = false });
             int entriesAfterLap2 = -1;
             string alarm = "";
             sim.OnTick = (b, dt) =>
@@ -230,7 +230,7 @@ static class BrainTests
             sim.X = 90; sim.Y = -20;
             sim.Lava.Add(lava);
             map.Route.AddRange(new[] { 1, 2 });
-            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 0.5, AttackAtStops = false });
+            var brain = new WalkBrain(new WalkBrain.Settings { AvoidLava = true, Map = map, DwellSeconds = 0.5, AttackAtStops = false });
             int atLap2 = -1, atLap3 = -1;
             bool said = false;
             sim.OnTick = (b, dt) =>
@@ -261,7 +261,7 @@ static class BrainTests
             sim.WarningStays = stays;
             sim.Lava.Add(new RectangleF(111, 11, 18, 18));
             map.Route.AddRange(new[] { 1, 2 });
-            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 0.5, AttackAtStops = false });
+            var brain = new WalkBrain(new WalkBrain.Settings { AvoidLava = true, Map = map, DwellSeconds = 0.5, AttackAtStops = false });
             double backing = 0;
             while (sim.Now < 900 && brain.Laps < 6)
             {
@@ -282,7 +282,7 @@ static class BrainTests
             // no route and no map position: it can only back out and turn away
             var sim = new WalkSim { X = 0, Y = 0, Heading = 90 };
             sim.Lava.Add(new RectangleF(10, -30, 30, 60));
-            var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true });
+            var brain = new WalkBrain(new WalkBrain.Settings { AvoidLava = true, Hunt = true });
             sim.Run(brain, 90);
             T.Check(sim.LavaEntries > 0 && sim.LavaSeconds / sim.LavaEntries < 1.2, "without a route it still backs straight out of lava",
                 $"{sim.LavaSeconds:0.0} s in lava over {sim.LavaEntries} time(s)");
@@ -295,7 +295,7 @@ static class BrainTests
             var sim = new WalkSim { X = 0, Y = 0, Heading = 0, Respawn = false };
             sim.Lava.Add(new RectangleF(-400, -22, 800, 10));
             sim.Mobs.Add((0, -40, 1.0, 0));
-            var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true });
+            var brain = new WalkBrain(new WalkBrain.Settings { AvoidLava = true, Hunt = true });
             var alarm = WatchHuntAlarm(sim);
             sim.Run(brain, 300);
             T.Check(sim.LavaEntries <= 12, "a monster across lava: it stops chasing that way instead of dipping in again and again",
@@ -308,12 +308,30 @@ static class BrainTests
             var sim = new WalkSim { X = 0, Y = 0, Heading = 0, Respawn = false };
             sim.Lava.Add(new RectangleF(-400, -22, 800, 10));
             foreach (double x in new[] { -30.0, 0, 30 }) sim.Mobs.Add((x, -40, 1.0, 0));
-            var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true });
+            var brain = new WalkBrain(new WalkBrain.Settings { AvoidLava = true, Hunt = true });
             var alarm = WatchHuntAlarm(sim);
             sim.Run(brain, 300);
             T.Check(sim.LavaEntries <= 15, "three monsters across lava: it does not keep dipping in", $"{sim.LavaEntries} lava entries in 300 s, kills {sim.Kills}");
             T.Check(alarm.Raised == alarm.Due, "three monsters across lava: lava hits while hunting count toward the alarm (3 in 4 min)",
                 $"raised {alarm.Raised}, most hits in 4 min {alarm.Most}");
+        }
+
+        // 12 -------------------------------------------------------------- lava, with "Back out of lava" off (the default)
+        {
+            // When a route has to cross lava, backing out and trying again costs far more health than running through.
+            var (map, sim) = Course();
+            sim.X = 90; sim.Y = -20;
+            sim.Lava.Add(new RectangleF(60, 12, 140, 20));   // a strip across the leg from B (90,-20) to C (150,60)
+            map.Route.AddRange(new[] { 1, 2 });
+            var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 0.5, AttackAtStops = false });
+            bool backedOut = false;
+            sim.OnTick = (b, dt) => { if (b.Status.Contains("lava", StringComparison.OrdinalIgnoreCase)) backedOut = true; };
+            sim.Run(brain, 900, () => brain.Laps >= 6);
+            T.Check(brain.Laps >= 6, "lava avoidance off: it walks the route through the lava (6 laps)", $"laps={brain.Laps} t={sim.Now:0}");
+            T.Check(!backedOut && brain.LavaHits == 0, "lava avoidance off: it never backs out or reacts to the warning",
+                $"backed out {backedOut}, {brain.LavaHits} lava hit(s) counted");
+            T.Check(sim.LavaEntries > 0 && sim.LavaSeconds / sim.LavaEntries < 4, "lava avoidance off: each crossing is one straight run",
+                $"{sim.LavaSeconds:0.0} s in lava over {sim.LavaEntries} crossing(s)");
         }
     }
 }

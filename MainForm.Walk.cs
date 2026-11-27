@@ -24,6 +24,7 @@ partial class MainForm
         _walker.Hunt = _settings.WalkHunt;
         _walker.AttackAtStops = _settings.WalkAttack;
         _walker.SmartHunt = _settings.WalkSmartHunt;
+        _walker.AvoidLava = _settings.WalkAvoidLava;
         _walker.StopBarY = _settings.WalkStopBarY;
         _walker.AimX = _settings.WalkAimX;
         _walker.ReachPx = _settings.WalkReachPx;

@@ -59,6 +59,7 @@ sealed class Settings
     public int WalkStopBarY { get; set; } = 625;          // chase until the monster's bar is this low on screen (2560x1440 scale)
     public int WalkAimX { get; set; } = 1230;             // screen x where something straight ahead of the character shows
     public bool WalkSmartHunt { get; set; } = false;      // go for the monsters worth the most XP per second (opt-in)
+    public bool WalkAvoidLava { get; set; } = false;      // back out of lava and learn a way around (off: walk straight through)
     public MobBook.Saved? MobBook { get; set; }           // what smart hunting has learned about monster types
 
     // ---- Not saved: they only live while the app runs
