@@ -339,6 +339,65 @@ static class BrainTests
             T.Check(turningWhileWaiting == 0, "without Hunt it does not turn while waiting at a stop", $"{turningWhileWaiting} tick(s) turning");
         }
 
+        // 15 -------------------------------------------------------------- several monsters near: pick one and stay on it
+        {
+            // Two or three monsters at about the same distance, left and right. It must not flip between them, turning
+            // left and right without ever reaching one.
+            foreach (var (what, mobs) in new[] {
+                ("two, left and right", new[] { (-35.0, 22.0), (35.0, 22.0) }),
+                ("two, left and right, a bit nearer", new[] { (-30.0, 16.0), (30.0, 17.0) }),
+                ("three around in front", new[] { (-38.0, 25.0), (0.0, 30.0), (36.0, 24.0) }),
+                ("one ahead-left, one far right", new[] { (-20.0, 20.0), (50.0, 18.0) }) })
+            {
+                var sim = new WalkSim { X = 0, Y = 0, Heading = 0, Respawn = false };
+                foreach (var (bearing, studs) in mobs)
+                {
+                    double a = bearing * Math.PI / 180, r = studs * WalkSim.PxPerStud;
+                    sim.Mobs.Add((Math.Sin(a) * r, -Math.Cos(a) * r, 1.0, 0));
+                }
+                var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true });
+                int reversals = 0, lastSign = 0;
+                sim.OnTick = (b, dt) =>
+                {
+                    if (b.Chasing == null || sim.LastTurnMs == 0) return;
+                    int sg = Math.Sign(sim.LastTurnMs);
+                    if (lastSign != 0 && sg != lastSign) reversals++;
+                    lastSign = sg;
+                };
+                sim.Run(brain, 6, () => brain.Calibrated);
+                double start = sim.Now;
+                reversals = 0; lastSign = 0;
+                sim.Run(brain, 20, () => sim.Kills >= 1);
+                T.Check(sim.Kills >= 1 && sim.Now - start < 8 && reversals <= 1, $"several monsters near ({what}): goes for one without turning back and forth",
+                    $"first kill after {sim.Now - start:0.0} s, {reversals} turn reversals, kills {sim.Kills}");
+            }
+        }
+
+        // 15b ------------------------------------------------------------- monsters walk up from all sides while it fights
+        {
+            var sim = new WalkSim { X = 0, Y = 0, Heading = 0, MobSpeed = 4, KnockbackPx = 1.5 };
+            foreach (double bearing in new[] { -60.0, -15.0, 30.0, 75.0, 160.0 })
+            {
+                double a = bearing * Math.PI / 180, r = 20 * WalkSim.PxPerStud;
+                sim.Mobs.Add((Math.Sin(a) * r, -Math.Cos(a) * r, 1.0, 0));
+            }
+            var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true });
+            int reversals = 0, lastSign = 0, turning = 0;
+            sim.OnTick = (b, dt) =>
+            {
+                if (b.Chasing == null || sim.LastTurnMs == 0 || b.Chasing.Value.TopY > 900) return;
+                turning++;
+                int sg = Math.Sign(sim.LastTurnMs);
+                if (lastSign != 0 && sg != lastSign) reversals++;
+                lastSign = sg;
+            };
+            sim.Run(brain, 6, () => brain.Calibrated);
+            reversals = 0; lastSign = 0; turning = 0;
+            sim.Run(brain, 60);
+            T.Check(sim.Kills >= 15 && reversals <= 20, "monsters walking up from all sides: keeps killing, little turning back and forth",
+                $"{sim.Kills} kills in 60 s, {reversals} turn reversals over {turning} turning steps");
+        }
+
         // 14 -------------------------------------------------------------- the dash key (the game's shadow mode)
         {
             // long legs: dashing gets round the route faster. It never presses again before the dash is ready.

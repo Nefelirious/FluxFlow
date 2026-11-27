@@ -131,6 +131,12 @@ sealed class WalkBrain
     // monsters
     MobFinder.Bar? target;
     double targetTime = -100;
+    // How far right of straight ahead the target was when its bar was last seen (degrees), and how far the camera has
+    // turned since (from the arrow key time it held, not the minimap arrow, which wobbles a degree or two). Bars are
+    // looked for every second step only and the camera turns in between: on a step without a look, the target is
+    // where it was seen minus the turn since, not still at the same spot on the screen.
+    double targetYawSeen, turnedSinceSeen;
+    double TargetYawNow => targetYawSeen - turnedSinceSeen;
     double chaseSince = -1, chaseBestY = 0, chaseBestYTime;
     double lastNearTime = -100;
 
@@ -219,7 +225,7 @@ sealed class WalkBrain
         if (o.Bars != null)
         {
             IReadOnlyList<MobFinder.Bar> bars = lavaWays.Count == 0 || !s.AvoidLava ? o.Bars : o.Bars.Where(b => !TowardLava(b)).ToList();
-            if (bars.Count > 0) { target = PickTarget(bars); targetTime = now; }
+            if (bars.Count > 0) { target = PickTarget(bars); targetTime = now; targetYawSeen = YawOf(target.Value); turnedSinceSeen = 0; }
             else if (o.Bars.Count > 0 || now - targetTime > 0.8) target = null;
         }
         TargetSeen = target != null && now - targetTime <= 0.8;
@@ -318,6 +324,7 @@ sealed class WalkBrain
     void Finish(Cmd cmd)
     {
         accTurnMs += cmd.TurnMs;
+        turnedSinceSeen += cmd.TurnMs * TurnRate / 1000.0;
         lastForward = cmd.Forward;
         lastForwardTicks = cmd.Forward ? lastForwardTicks + 1 : 0;
         if (cmd.Status.Length == 0) cmd.Status = Status;
@@ -699,11 +706,19 @@ sealed class WalkBrain
         if (target.HasValue && now - targetTime < 0.8)
         {
             MobFinder.Bar old = target.Value;
+            // where the old target should show now: the camera has turned since (a monster beside or behind shows no
+            // direction, so that one is looked for where it was)
+            double oldX = old.CenterX;
+            if (old.TopY <= 900)
+            {
+                double yawNow = TargetYawNow;
+                oldX = Math.Abs(yawNow) < 80 ? s.AimX + Focal * Math.Tan(yawNow * Math.PI / 180) : (yawNow > 0 ? 99999 : -99999);
+            }
             MobFinder.Bar? same = null;
             double bestD = double.MaxValue;
             foreach (var b in cands)
             {
-                double dx = Math.Abs(b.CenterX - old.CenterX), dy = Math.Abs(b.TopY - old.TopY);
+                double dx = Math.Abs(b.CenterX - oldX), dy = Math.Abs(b.TopY - old.TopY);
                 if (dx > 260 || dy > 160) continue;
                 if (dx + dy < bestD) { bestD = dx + dy; same = b; }
             }
@@ -724,6 +739,9 @@ sealed class WalkBrain
 
     const double Focal = 1028;                // screen px from the eye to the 2560x1440 screen (for directions on screen)
 
+    /// <summary>How far right of straight ahead a monster in front is (degrees, negative = left).</summary>
+    double YawOf(MobFinder.Bar b) => Math.Atan((b.CenterX - s.AimX) / Focal) * 180 / Math.PI;
+
     /// <summary>Is this monster within 30 degrees of a direction where hunting went into lava lately?</summary>
     bool TowardLava(MobFinder.Bar b)
     {
@@ -738,7 +756,10 @@ sealed class WalkBrain
         Chasing = t;
         bool behind = t.TopY > 900;
         double dx = t.CenterX - s.AimX;
-        double yaw = Math.Atan(dx / Focal) * 180 / Math.PI;     // + = the monster is to the right of straight ahead
+        // + = the monster is to the right of straight ahead. Not simply from its spot on screen: on a step without a new
+        // look the camera has already turned part of the way, and turning the full amount again overshot (left, right,
+        // left...).
+        double yaw = TargetYawNow;
 
         if (behind)
         {

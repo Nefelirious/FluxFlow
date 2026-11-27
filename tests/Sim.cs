@@ -27,6 +27,8 @@ sealed class WalkSim
     public bool LastDash;                        // the walker pressed the dash key on the last tick
     double shadowUntil = -1, dashReadyAt;
     public bool InShadow => Now < shadowUntil;
+    public int BarsEvery = 2;                    // look for monster bars every Nth step (as the real walker does)
+    int observeCount;
     bool wasInLava, wasBurning;
     double warningUntil = -1;
     public bool InLava => Lava.Any(r => r.Contains((float)X, (float)Y));
@@ -60,7 +62,7 @@ sealed class WalkSim
                 if (Math.Abs(dx) < 128 && Math.Abs(dy) < 128) offs.Add(new PointF((float)(dx + Gauss() * PinNoise), (float)(dy + Gauss() * PinNoise)));
             }
         o.PinOffsets = offs;
-        o.Bars = VisibleBars();
+        o.Bars = observeCount++ % BarsEvery == 0 ? VisibleBars() : null;
         o.InLava = (InLava && !InShadow) || Now < warningUntil;
         return o;
     }
