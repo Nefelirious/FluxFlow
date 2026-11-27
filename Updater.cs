@@ -16,7 +16,7 @@ namespace FluxFlow;
 static class Updater
 {
     /// <summary>The GitHub repository updates come from ("owner/name"). Filled in when the project is published.</summary>
-    public const string Repo = "OWNER/FluxFlow";
+    public const string Repo = "Nefelirious/FluxFlow";
 
     public static bool Configured => !Repo.StartsWith("OWNER/", StringComparison.Ordinal);
 

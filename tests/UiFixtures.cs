@@ -74,7 +74,7 @@ static class UiFixtures
             new List<UiPoint> { new(0f, 0f), new(60f, -20f), new(120f, 10f), new(150f, 70f), new(80f, 110f), new(20f, 60f) },
             new List<int> { 0, 2, 3, 5 },
             new UiPoint(40f, 30f), false);
-        var update = new UiUpdate(true, false, "V2.1", "https://github.com/OWNER/FluxFlow/releases/tag/v2.1.0", false);
+        var update = new UiUpdate(true, false, "V2.1", "https://github.com/Nefelirious/FluxFlow/releases/tag/v2.1.0", false);
 
         return UiProtocol.State(new UiState(Version, Label, true, SettingsSchema.Export(s), tools, xp, accounts,
             new UiLaunch(false, false), windows, walk, route, update));

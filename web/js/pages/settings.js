@@ -3,7 +3,7 @@ import { store } from '../store.js';
 import { button, card, el, pageHeader, row, segmented, toggle } from '../ui.js';
 
 const label = () => store.init?.label ?? '';
-const REPO = 'https://github.com/OWNER/FluxFlow';
+const REPO = 'https://github.com/Nefelirious/FluxFlow';
 
 export function build(root) {
   pageHeader(root, 'Settings', 'Options and where your files are kept.');

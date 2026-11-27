@@ -38,7 +38,7 @@ The code is public so anyone can check it. In short:
   repository's build, install the [GitHub CLI](https://cli.github.com/) and run:
 
   ```
-  gh attestation verify FluxFlow-V2-win-x64.zip --repo OWNER/FluxFlow
+  gh attestation verify FluxFlow-V2-win-x64.zip --repo Nefelirious/FluxFlow
   ```
 
 ## What's in the Windows app

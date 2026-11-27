@@ -37,7 +37,7 @@ Grind, Route, Fish, Stay online, Progress and Settings. Hunt now sees monsters i
 light and in 2560x1441 windows. Auto-walk backs out of lava when the game says "The lava burns!",
 remembers the spot and walks around it.
 
-The code is public: https://github.com/OWNER/FluxFlow . The downloads on its
+The code is public: https://github.com/Nefelirious/FluxFlow . The downloads on its
 Releases page are built by GitHub from that code.
 
 Use at your own risk. Only use the automation features (Anti-AFK, Auto-fish, Auto-attack, Auto-walk) in
