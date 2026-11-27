@@ -151,7 +151,7 @@ static class MobBookTests
         }
         long plainXp = 0, smartXp = 0;
         int plainKills = 0, smartKills = 0, learnedRight = 0, fields = 0, plainBoth = 0, plainBrute = 0, smartBoth = 0, smartBrute = 0;
-        for (int seed = 1; seed <= 40; seed++)
+        for (int seed = 1; seed <= 160; seed++)
         {
             var p = Field(seed, false);
             var q = Field(seed, true);
@@ -166,8 +166,10 @@ static class MobBookTests
         double smartShare = smartBrute / (double)Math.Max(1, smartBoth), plainShare = plainBrute / (double)Math.Max(1, plainBoth);
         T.Check(smartShare >= 0.75, "when Imps and Brutes are both in sight it goes for the Brute most of the time",
             $"smart {smartShare:P0} of {smartBoth} moments, nearest-first {plainShare:P0}");
-        // The gain is limited here: only 2 of 8 monsters are Brutes and each one has to be walked to. In this pretend
-        // world it measured +5% to +15% depending on the fields; the check only asks for a clear gain.
+        // The gain is limited here: only 2 of 8 monsters are Brutes and each one has to be walked to. It depends a lot on
+        // the fields: over sets of 40 fields it measured -8% to +35%, so 160 fields are used. Over those it measured +10%
+        // before the turning fixes of V2 beta 6 and +6% after (both kinds of hunting earn more with them, plain hunting
+        // the most); the check only asks for a clear gain.
         T.Check(smartXp >= plainXp * 1.05, $"smart hunting earns more XP over {fields} fields (at least 5%)",
             $"smart {smartXp} XP ({smartKills} kills) vs nearest-first {plainXp} XP ({plainKills} kills), +{(smartXp / (double)plainXp - 1):P0}");
         Console.WriteLine($"        (smart {smartXp} XP vs nearest-first {plainXp} XP: +{(smartXp / (double)plainXp - 1):P0}; Brute chosen {smartShare:P0} vs {plainShare:P0})");

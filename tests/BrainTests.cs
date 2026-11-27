@@ -373,6 +373,121 @@ static class BrainTests
             }
         }
 
+        // 17 -------------------------------------------------------------- a monster right behind: no turning left and right
+        {
+            // Right behind, its bar is near the middle of the screen, and which side it is on flips with every small turn.
+            // It must pick a way and keep turning that way. One so close it never shows in front (standing on the
+            // player) is left alone after a full circle, instead of turning for ever.
+            foreach (bool mouse in new[] { false, true })
+                foreach (var (what, studsBehind, side) in new[] { ("3 studs behind", 3.0, 0.02), ("right on top of it", 0.3, -0.02) })
+                {
+                    var sim = new WalkSim { X = 0, Y = 0, Heading = 0, Respawn = false };
+                    sim.Mobs.Add((side, studsBehind * WalkSim.PxPerStud, 1.0, 0));
+                    var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true, TurnWithMouse = mouse });
+                    sim.Run(brain, 8, () => brain.Calibrated);
+                    int reversals = 0, lastSign = 0;
+                    double behindSeconds = 0;
+                    sim.OnTick = (b, dt) =>
+                    {
+                        if (!b.Status.StartsWith("Monster behind")) return;
+                        behindSeconds += dt;
+                        if (sim.LastTurnMs == 0) return;
+                        int sg = Math.Sign(sim.LastTurnMs);
+                        if (lastSign != 0 && sg != lastSign) reversals++;
+                        lastSign = sg;
+                    };
+                    sim.Run(brain, 20, () => sim.Kills >= 1);
+                    bool onTop = studsBehind < 1;
+                    T.Check(reversals == 0 && (onTop ? behindSeconds < 8 : sim.Kills >= 1),
+                        $"a monster {what} ({(mouse ? "mouse" : "arrow keys")}): turns one way only" + (onTop ? ", and gives up on it after a circle" : ", and gets it"),
+                        $"{reversals} turn reversals, {behindSeconds:0.0} s turning for it, kills {sim.Kills}");
+                }
+        }
+
+        // 16 -------------------------------------------------------------- turning with the mouse (much faster)
+        {
+            // it learns how far the camera turns per mouse step, whatever the mouse sensitivity is
+            foreach (double degPerCount in new[] { 0.03, 0.35, 1.2 })
+            {
+                var sim = new WalkSim { X = 0, Y = 0, Heading = 0, MouseDegPerCount = degPerCount };
+                var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true, TurnWithMouse = true });
+                sim.Run(brain, 6, () => brain.Calibrated || brain.CalibrationFailed);
+                T.Check(brain.Calibrated && brain.TurnByMouse && Math.Abs(brain.TurnRate / 1000 / degPerCount - 1) < 0.25,
+                    $"mouse turning: learns {degPerCount} degrees per mouse step",
+                    $"calibrated {brain.Calibrated}, mouse {brain.TurnByMouse}, {brain.TurnRate / 1000:0.###} deg/step");
+            }
+            // the camera does not follow the mouse: it goes back to the arrow keys by itself
+            {
+                var sim = new WalkSim { X = 0, Y = 0, Heading = 0, MouseWorks = false };
+                var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true, TurnWithMouse = true });
+                sim.Run(brain, 10, () => brain.Calibrated || brain.CalibrationFailed);
+                T.Check(brain.Calibrated && !brain.TurnByMouse && Math.Abs(brain.TurnRate / sim.RightKeyRate - 1) < 0.25,
+                    "mouse turning: the camera ignores the mouse, so it uses the arrow keys",
+                    $"calibrated {brain.Calibrated}, mouse {brain.TurnByMouse}, rate {brain.TurnRate:0}");
+            }
+
+            // much faster: looking all the way round at a stop, and turning to a monster behind
+            (double lookSeconds, double behindSeconds) Timing(bool mouse)
+            {
+                var (map, sim) = Course();
+                sim.X = 90; sim.Y = -20; sim.Heading = 0;
+                map.Route.Add(1);
+                var brain = new WalkBrain(new WalkBrain.Settings { Map = map, Hunt = true, DwellSeconds = 0.5, AttackAtStops = false, TurnWithMouse = mouse });
+                int looking = 0;
+                sim.OnTick = (b, dt) => { if (b.Status.Contains("looking around")) looking++; };
+                sim.Run(brain, 30, () => brain.Laps >= 1);
+                var sim2 = new WalkSim { X = 0, Y = 0, Heading = 0, Respawn = false };
+                sim2.Mobs.Add((0, 9 * WalkSim.PxPerStud, 1.0, 0));        // 9 studs straight behind
+                var brain2 = new WalkBrain(new WalkBrain.Settings { Hunt = true, TurnWithMouse = mouse });
+                sim2.Run(brain2, 6, () => brain2.Calibrated);
+                double t0 = sim2.Now;
+                sim2.Run(brain2, 20, () => sim2.Kills >= 1);
+                return (looking * WalkBrain.TickMs / 1000.0, sim2.Now - t0);
+            }
+            var keys = Timing(false);
+            var fast = Timing(true);
+            T.Check(fast.lookSeconds <= 2.0 && fast.lookSeconds < keys.lookSeconds * 0.6,
+                "mouse turning: looking all the way round at a stop is much quicker",
+                $"{fast.lookSeconds:0.0} s with the mouse, {keys.lookSeconds:0.0} s with the arrow keys");
+            T.Check(fast.behindSeconds < keys.behindSeconds - 0.8, "mouse turning: a monster behind is reached much quicker",
+                $"killed after {fast.behindSeconds:0.0} s with the mouse, {keys.behindSeconds:0.0} s with the arrow keys");
+
+            // the monster behind a stop is still found when looking round fast, and several monsters near: no flipping
+            {
+                var (map, sim) = Course();
+                sim.Respawn = false;
+                sim.X = 90; sim.Y = -20; sim.Heading = 0;
+                sim.Mobs.Add((90, 5, 1.0, 0));
+                map.Route.Add(1);
+                var brain = new WalkBrain(new WalkBrain.Settings { Map = map, Hunt = true, DwellSeconds = 3, AttackAtStops = false, TurnWithMouse = true });
+                sim.Run(brain, 120, () => sim.Kills >= 1);
+                T.Check(sim.Kills >= 1, "mouse turning: looking around at a stop still finds a monster behind it", $"kills {sim.Kills} t={sim.Now:0}");
+            }
+            {
+                var sim = new WalkSim { X = 0, Y = 0, Heading = 0, Respawn = false };
+                foreach (var (bearing, studs) in new[] { (-38.0, 25.0), (0.0, 30.0), (36.0, 24.0) })
+                {
+                    double a = bearing * Math.PI / 180, r = studs * WalkSim.PxPerStud;
+                    sim.Mobs.Add((Math.Sin(a) * r, -Math.Cos(a) * r, 1.0, 0));
+                }
+                var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true, TurnWithMouse = true });
+                int reversals = 0, lastSign = 0;
+                sim.OnTick = (b, dt) =>
+                {
+                    if (b.Chasing == null || sim.LastTurnMs == 0) return;
+                    int sg = Math.Sign(sim.LastTurnMs);
+                    if (lastSign != 0 && sg != lastSign) reversals++;
+                    lastSign = sg;
+                };
+                sim.Run(brain, 6, () => brain.Calibrated);
+                reversals = 0; lastSign = 0;
+                double start = sim.Now;
+                sim.Run(brain, 20, () => sim.Kills >= 1);
+                T.Check(sim.Kills >= 1 && sim.Now - start < 8 && reversals <= 1, "mouse turning: several monsters near, goes for one without turning back and forth",
+                    $"first kill after {sim.Now - start:0.0} s, {reversals} turn reversals");
+            }
+        }
+
         // 15b ------------------------------------------------------------- monsters walk up from all sides while it fights
         {
             var sim = new WalkSim { X = 0, Y = 0, Heading = 0, MobSpeed = 4, KnockbackPx = 1.5 };
@@ -425,7 +540,10 @@ static class BrainTests
                 map.Route.AddRange(new[] { 1, 2, 3 });
                 var brain = new WalkBrain(new WalkBrain.Settings { Map = map, Hunt = true, DwellSeconds = 1, AttackAtStops = false, Dash = true });
                 int badDashes = 0;
-                sim.OnTick = (b, dt) => { if (sim.LastDash && (b.Chasing != null || b.Status.StartsWith("Waiting"))) badDashes++; };
+                sim.OnTick = (b, dt) =>
+                {
+                    if (sim.LastDash && (b.Chasing != null || b.Status.StartsWith("Waiting"))) badDashes++;
+                };
                 sim.Run(brain, 240);
                 T.Check(sim.Kills >= 3 && badDashes == 0, "dash on, hunting: never dashes while chasing or waiting at a stop",
                     $"{badDashes} bad dash(es), {sim.Kills} kills, {sim.Dashes} dashes");

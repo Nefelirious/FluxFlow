@@ -63,6 +63,7 @@ sealed class Settings
     public bool WalkDash { get; set; } = false;           // press the dash key on long walks and to cross lava
     public int WalkDashKey { get; set; } = 0;             // System.Windows.Forms.Keys value (0 = not set yet: Q)
     public int WalkDashEvery { get; set; } = 6;           // at most this often (s): shadow about 3 s + cooldown about 3 s
+    public bool WalkMouseTurn { get; set; } = true;       // turn the camera with the mouse (faster), if it follows it
     public MobBook.Saved? MobBook { get; set; }           // what smart hunting has learned about monster types
 
     // ---- Not saved: they only live while the app runs

@@ -193,11 +193,14 @@ function fineTuning() {
     row('Stop at', stepper('walk.stopY')),
     row('Aim at', stepper('walk.aimX')),
     row('Stop is reached within', stepper('walk.reach', { suffix: ' px' })),
+    row('Turn with the mouse', toggle('walk.mouseTurn'),
+      'Much faster turning. If the camera does not follow the mouse, it uses the arrow keys. Takes effect when Auto-walk starts.'),
     row('Dash key', keyField('walk.dashKey')),
     row('Dash at most every', stepper('walk.dashEvery', { suffix: ' s' })),
     el('p', 'note', 'A higher Stop at stops closer to a monster. Aim at is where on the screen a monster straight ahead ' +
       'shows. Measured for a 2560x1440 window. At the start it turns the camera a little to learn how fast the arrow keys ' +
-      'turn; it only looks at the screen and presses W, S, Space, the arrow keys and (with Dash on) the dash key. Dash at ' +
+      'turn (with the mouse, else the arrow keys); it only looks at the screen, moves the mouse sideways and presses W, S, ' +
+      'Space, the arrow keys and (with Dash on) the dash key. Dash at ' +
       'most every: the shadow lasts about 3 s and needs about 3 s to be ready again, so 6 s. If it does something odd, press F9 ' +
       'in the game and send the pictures from the debug folder.'),
   );

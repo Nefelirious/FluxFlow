@@ -28,6 +28,7 @@ partial class MainForm
         _walker.Dash = _settings.WalkDash;
         _walker.DashKey = (Keys)_settings.WalkDashKey;
         _walker.DashEvery = _settings.WalkDashEvery;
+        _walker.TurnWithMouse = _settings.WalkMouseTurn;
         _walker.StopBarY = _settings.WalkStopBarY;
         _walker.AimX = _settings.WalkAimX;
         _walker.ReachPx = _settings.WalkReachPx;

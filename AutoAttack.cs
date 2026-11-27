@@ -241,12 +241,32 @@ sealed class AutoClicker : IDisposable
 
     const uint InputMouse = 0;
     const uint InputKeyboard = 1;
+    const uint MouseMove = 0x0001;       // relative move (dx, dy in mouse steps)
     const uint MouseLeftDown = 0x0002;
     const uint MouseLeftUp = 0x0004;
     const uint KeyEventExtended = 0x0001;
     const uint KeyEventKeyUp = 0x0002;
     const uint KeyEventScanCode = 0x0008;
     const uint MapVkToVscEx = 4;   // virtual key -> hardware scan code (with a 0xE0 prefix for extended keys)
+
+    /// <summary>
+    /// Moves the mouse sideways by <paramref name="dx"/> steps (+ = right), as a real mouse would. With Shift-Lock this turns
+    /// the camera. Sent in small pieces of the same size every time, so a big move turns the camera as much as the same
+    /// steps sent bit by bit (Windows' pointer speed-up would otherwise make big moves count for more).
+    /// </summary>
+    internal static void MoveMouseBy(int dx)
+    {
+        const int Piece = 10;
+        int left = Math.Abs(dx), sign = Math.Sign(dx);
+        var inputs = new List<INPUT>();
+        while (left > 0)
+        {
+            int step = Math.Min(Piece, left);
+            inputs.Add(new INPUT { type = InputMouse, U = new InputUnion { mi = new MOUSEINPUT { dx = sign * step, dwFlags = MouseMove } } });
+            left -= step;
+        }
+        if (inputs.Count > 0) SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>());
+    }
 
     static void SendMouse(uint flags) =>
         SendOne(new INPUT { type = InputMouse, U = new InputUnion { mi = new MOUSEINPUT { dwFlags = flags } } });

@@ -93,6 +93,7 @@ static class SettingsSchema
         Bool("walk.dash", "Dash", s => s.WalkDash, (s, v) => s.WalkDash = v);
         Key("walk.dashKey", "The dash key", s => s.WalkDashKey, (s, v) => s.WalkDashKey = v);
         Int("walk.dashEvery", "Dash at most every", 3, 30, s => s.WalkDashEvery, (s, v) => s.WalkDashEvery = v);
+        Bool("walk.mouseTurn", "Turn with the mouse", s => s.WalkMouseTurn, (s, v) => s.WalkMouseTurn = v);
         Int("walk.stopY", "The stop line", 450, 760, s => s.WalkStopBarY, (s, v) => s.WalkStopBarY = v, 5);
         Int("walk.aimX", "The aim position", 1000, 1400, s => s.WalkAimX, (s, v) => s.WalkAimX = v, 10);
         Int("walk.reach", "The reach", 1, 20, s => s.WalkReachPx, (s, v) => s.WalkReachPx = v);

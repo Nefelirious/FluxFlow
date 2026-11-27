@@ -180,6 +180,7 @@ partial class MainForm
             case "walk.dash":
             case "walk.dashKey":
             case "walk.dashEvery":
+            case "walk.mouseTurn":
             case "walk.stopY":
             case "walk.aimX":
             case "walk.reach":

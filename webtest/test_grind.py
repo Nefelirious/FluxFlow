@@ -88,3 +88,8 @@ def test_dash_switch_key_and_every(app):
     assert a.text('[data-setting="walk.dashKey"]') == 'Key: Q'
     a.click('[data-setting="walk.dashEvery"] .plus')
     assert a.sent[-1] == {'t': 'set', 'name': 'walk.dashEvery', 'value': 7}
+def test_turn_with_the_mouse_switch(app):
+    a = app.open('busy'); a.goto('grind')
+    a.click('#card-walk details.more summary')
+    a.click('[data-setting="walk.mouseTurn"]')
+    assert a.sent[-1] == {'t': 'set', 'name': 'walk.mouseTurn', 'value': False}

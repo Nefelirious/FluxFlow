@@ -80,7 +80,9 @@ They work from anywhere, also while the game is in front.
     where lava burned you, and next lap it dashes just before that spot, so the shadow covers the crossing. It never
     dashes while fighting, waiting at a stop or near a stop.
 
-  When it gets stuck, it jumps, backs up and goes around.
+  It turns the camera with the mouse, which is fast (at the start it tests how far the camera turns per mouse move).
+  If the camera doesn't follow the mouse, it uses the arrow keys instead, which is slower. When it gets stuck, it
+  jumps, backs up and goes around.
 
   **How to:** make a route on the **Route** page → turn on Shift-Lock in the game → choose the options → press **F6**.
 
@@ -92,6 +94,8 @@ They work from anywhere, also while the game is in front.
     bigger number means it gets closer.
   - **Aim at (1230):** the spot from left to right on the screen that counts as straight ahead of your character.
   - **Stop is reached within (4 px):** how close to a marker counts as arrived.
+  - **Turn with the mouse (on):** much faster turning. Off: the arrow keys, as before. Takes effect when Auto-walk
+    starts.
   - **Dash key (Q)** and **Dash at most every (6 s):** the shadow lasts about 3 s and needs about 3 s to be ready
     again.
 - **Smart hunting (optional, only with Hunt):** learns how much XP each kind of monster gives and how long it takes to

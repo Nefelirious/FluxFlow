@@ -7,9 +7,11 @@ namespace FluxFlow;
 /// Windows, so it is tested with a pretend world (see the tests folder).
 ///
 /// How it works:
-///  - Turning: the camera is turned with the arrow keys. How many degrees per second they turn is learned at the start
-///    (a short test turn) and kept up to date while walking. To turn by X degrees it holds the key for X / rate seconds,
-///    a little less than needed so it does not overshoot, and looks again next tick (closed loop).
+///  - Turning: with the mouse if the camera follows it (Shift-Lock: much faster, a big turn in one step), else with the
+///    arrow keys (Roblox turns those at one slow, fixed speed). How far the camera turns per mouse step or per second of
+///    arrow key is learned at the start (a short test turn) and kept up to date while walking. To turn by X degrees it
+///    moves the mouse or holds the key for X / rate, a little less than needed so it does not overshoot, and looks
+///    again next tick (closed loop). "Turn units" below are mouse steps or arrow-key milliseconds.
 ///  - Route: the player's place on the route map comes from the minimap pins (see RouteMap). It steers towards the next
 ///    stop, walks only while roughly facing it, waits at the stop, then goes on. If a few seconds of walking do not
 ///    move the player, it is stuck: first it jumps, then backs off, turns and tries a way around.
@@ -42,6 +44,7 @@ sealed class WalkBrain
         public bool AvoidLava;                // back out of lava and learn a way around (off: walk straight through, as V1.5)
         public bool Dash;                     // press the dash key (the game's shadow mode) on long walks and to cross lava
         public double DashEvery = 6;          // at most this often (s): the shadow lasts about 3 s, then about 3 s cooldown
+        public bool TurnWithMouse;            // turn the camera with the mouse if it follows (tested at the start), else the arrow keys
         public float ReachPx = 4f;            // a stop counts as reached this close (minimap pixels)
         public float StopBarY = 625f;         // chase until the monster's bar is this low on screen (2560x1440 scale)
         public float AimX = 1230f;            // the screen x where something straight ahead of the character shows
@@ -63,14 +66,18 @@ sealed class WalkBrain
     public sealed class Cmd
     {
         public bool Forward, Back, Jump, AttackGate;
-        public int TurnMs;                    // + hold RIGHT arrow this many ms, - hold LEFT arrow (never more than TickMs)
+        public int TurnMs;                    // turn units: + hold RIGHT arrow this many ms (never more than TickMs), - LEFT;
+                                              // with Mouse: move the mouse this many steps right (+) or left (-)
+        public bool Mouse;                    // TurnMs is mouse steps, not arrow-key milliseconds
         public bool Dash;                     // tap the dash key
         public string Status = "";
     }
 
     // ------------------------------------------------------------------ what the outside can look at
     public bool Calibrated, CalibrationFailed, Lost;
-    public double TurnRate = 100;             // degrees per second while the RIGHT arrow is held (negative if it turns the other way)
+    public double TurnRate = 100;             // degrees per 1000 turn units: per second of RIGHT arrow, or per 1000 mouse steps right
+                                              // (negative if it turns the other way)
+    public bool TurnByMouse;                  // turning with the mouse (it follows the mouse), else with the arrow keys
     public PointF? Pos;
     public int WaypointIndex;                 // position in the route list of the stop we walk to
     public int Laps;
@@ -137,6 +144,11 @@ sealed class WalkBrain
     // where it was seen minus the turn since, not still at the same spot on the screen.
     double targetYawSeen, turnedSinceSeen;
     double TargetYawNow => targetYawSeen - turnedSinceSeen;
+    // A monster behind: the way it turns to it (+1 right, -1 left, 0 = none yet), kept until the monster shows in front.
+    // Right behind, its bar is near the middle of the screen and which side it is on flips with every small turn.
+    int behindDir;
+    double behindTurned;                      // degrees turned towards it so far
+    double ignoreBehindUntil = -100;          // a full circle did not bring it in front: monsters behind are left alone
     double chaseSince = -1, chaseBestY = 0, chaseBestYTime;
     double lastNearTime = -100;
 
@@ -183,13 +195,26 @@ sealed class WalkBrain
     static double AngDiff(double a, double b) { double d = (a - b) % 360; if (d > 180) d -= 360; if (d <= -180) d += 360; return d; }
     static double Dist(double dx, double dy) => Math.Sqrt(dx * dx + dy * dy);
 
-    /// <summary>Milliseconds of the RIGHT arrow (negative = LEFT) that turn the heading by <paramref name="deg"/> (positive = clockwise).</summary>
+    // With the mouse: at most this much turn in one step when aiming, and this much per step when turning on the spot to
+    // look around (bars are looked for every second step, and the screen shows about 50 degrees either side).
+    const double MouseAimDeg = 90, MouseSweepDeg = 20;
+    const int MouseCalibSteps = 10;           // mouse steps per tick in the first test turn (x4 if the camera barely moved)
+
+    int UnitsFor(double deg) => Math.Abs(TurnRate) < 1e-6 ? 0 : (int)Math.Round(Math.Abs(deg / TurnRate * 1000));
+    /// <summary>Most turn units in one step.</summary>
+    int MaxTurnUnits => TurnByMouse ? Math.Max(1, UnitsFor(MouseAimDeg)) : TickMs;
+    /// <summary>Turn units of one step of turning on the spot (looking around, turning away), and the degrees that is.</summary>
+    int SweepUnits => TurnByMouse ? Math.Max(1, UnitsFor(MouseSweepDeg)) : TickMs;
+    double SweepDeg => Math.Max(1, Math.Abs(TurnRate) * SweepUnits / 1000.0);
+
+    /// <summary>Turn units (arrow-key ms, or mouse steps) that turn the heading by <paramref name="deg"/> (positive = clockwise).</summary>
     int TurnFor(double deg, double gain = 0.85)
     {
-        if (Math.Abs(TurnRate) < 1) return 0;
-        double ms = deg / TurnRate * 1000 * gain;
-        ms = Math.Clamp(ms, -TickMs, TickMs);
-        return Math.Abs(ms) < 8 ? 0 : (int)Math.Round(ms);
+        if (Math.Abs(TurnRate) < 1e-6) return 0;
+        double units = deg / TurnRate * 1000 * gain;
+        units = Math.Clamp(units, -MaxTurnUnits, MaxTurnUnits);
+        if (TurnByMouse) return Math.Abs(units * TurnRate / 1000) < 0.75 ? 0 : (int)Math.Round(units);
+        return Math.Abs(units) < 8 ? 0 : (int)Math.Round(units);
     }
 
     public Cmd Step(Obs o)
@@ -225,6 +250,7 @@ sealed class WalkBrain
         if (o.Bars != null)
         {
             IReadOnlyList<MobFinder.Bar> bars = lavaWays.Count == 0 || !s.AvoidLava ? o.Bars : o.Bars.Where(b => !TowardLava(b)).ToList();
+            if (now < ignoreBehindUntil) bars = bars.Where(b => b.TopY <= 900).ToList();
             if (bars.Count > 0) { target = PickTarget(bars); targetTime = now; targetYawSeen = YawOf(target.Value); turnedSinceSeen = 0; }
             else if (o.Bars.Count > 0 || now - targetTime > 0.8) target = null;
         }
@@ -263,6 +289,7 @@ sealed class WalkBrain
         else recentPos.Clear();
 
         bool chasing = s.Hunt && TargetSeen && target != null && now >= noChaseUntil;
+        if (!chasing) behindDir = 0;
         bool haveRoute = s.Map != null && s.Map.Route.Count > 0;
 
         // ---- lava: the game's warning is on screen. Back out (again, if one go was not enough).
@@ -323,6 +350,7 @@ sealed class WalkBrain
 
     void Finish(Cmd cmd)
     {
+        cmd.Mouse = cmd.TurnMs != 0 && (TurnByMouse || mouseTesting);
         accTurnMs += cmd.TurnMs;
         turnedSinceSeen += cmd.TurnMs * TurnRate / 1000.0;
         lastForward = cmd.Forward;
@@ -335,7 +363,7 @@ sealed class WalkBrain
     void LearnTurn()
     {
         if (double.IsNaN(lastHeading)) { lastHeading = heading; accTurnMs = 0; return; }
-        if (!Calibrated || Math.Abs(accTurnMs) < 60) return;
+        if (!Calibrated || (TurnByMouse ? Math.Abs(accTurnMs * TurnRate / 1000) < 6 : Math.Abs(accTurnMs) < 60)) return;   // about 6 degrees turned
         double delta = AngDiff(heading, lastHeading);
         if (Math.Abs(delta) >= 4)
         {
@@ -347,11 +375,44 @@ sealed class WalkBrain
         accTurnMs = 0;
     }
 
+    bool mouseTesting;                        // the test turns are with the mouse (TurnWithMouse, until it is ruled out)
+    bool mouseTested;                         // the camera did not follow the mouse: the arrow keys
+    int keySpan = 4;                          // first test turn with the arrow keys: this many ticks of RIGHT
+    int mouseSteps = MouseCalibSteps;         // first test turn with the mouse: this many steps a tick, for 4 ticks
+    int calibStep;                            // turn units a tick in the test turn going on
+    bool refining;                            // the second, bigger test turn (about 90 degrees) going on
+    bool turningBack;                         // measured: turning back to face where it faced before the test
+    double calibStart = double.NaN;           // the heading before the test turns
+
+    /// <summary>
+    /// The test turn at the start. First a small one: did the camera turn at all, and roughly how fast? Then a bigger one
+    /// of about 90 degrees for a good number (the minimap arrow wobbles a degree or two, a lot on a small turn). If the
+    /// bigger one turns much less than expected, the first was a wobble: try again. With TurnWithMouse it tries the mouse
+    /// first; if the camera does not follow it, the arrow keys.
+    /// </summary>
     void Calibrate(Cmd cmd)
     {
-        cmd.Status = "Testing how fast the camera turns...";
+        mouseTesting = s.TurnWithMouse && !mouseTested;
+        cmd.Status = mouseTesting ? "Testing how far the camera turns with the mouse..." : "Testing how fast the camera turns...";
+        if (double.IsNaN(calibStart)) calibStart = heading;
+        if (turningBack)
+        {
+            double err = AngDiff(calibStart, heading);
+            if (Math.Abs(err) <= 6)
+            {
+                turningBack = false;
+                Calibrated = true;
+                lastHeading = heading;
+                accTurnMs = 0;
+                return;
+            }
+            cmd.TurnMs = TurnFor(err, 1.0);
+            if (cmd.TurnMs == 0) cmd.TurnMs = Math.Sign(err) * Math.Sign(TurnRate) * Math.Max(1, UnitsFor(Math.Abs(err)));
+            return;
+        }
         if (calibPhase == 0)
         {
+            if (!refining) { calibSpan = mouseTesting ? 4 : keySpan; calibStep = mouseTesting ? mouseSteps : TickMs; }
             calibH0 = heading;
             calibPhase = 1;
             calibTicks = 0;
@@ -360,7 +421,7 @@ sealed class WalkBrain
         {
             if (calibTicks < calibSpan)
             {
-                cmd.TurnMs = TickMs;
+                cmd.TurnMs = calibStep;
                 calibTicks++;
                 return;
             }
@@ -369,19 +430,49 @@ sealed class WalkBrain
         }
         // measure
         double delta = AngDiff(heading, calibH0);
-        double seconds = calibSpan * TickMs / 1000.0;
-        if (Math.Abs(delta) >= 6)
+        double units = (double)calibSpan * calibStep;
+        calibPhase = 0;
+        if (refining)
         {
-            TurnRate = delta / seconds;
-            Calibrated = true;
-            lastHeading = heading;
-            accTurnMs = 0;
+            refining = false;
+            double rate = delta / units * 1000;
+            if (Math.Abs(delta) >= 30 && Math.Sign(rate) == Math.Sign(TurnRate)) { TurnRate = rate; CalibrationDone(); }
+            else CalibrationRetry();
             return;
         }
+        // (the mouse needs a clear turn: a wobble of the minimap arrow must not pass for "the camera follows the mouse")
+        if (Math.Abs(delta) >= (mouseTesting ? 12 : 6))
+        {
+            TurnRate = delta / units * 1000;
+            if (Math.Abs(delta) >= 60) { CalibrationDone(); return; }   // already a big turn: a good number
+            refining = true;
+            int total = UnitsFor(90);
+            calibSpan = mouseTesting ? 4 : Math.Max(4, (int)Math.Ceiling(total / (double)TickMs));
+            calibStep = mouseTesting ? Math.Max(1, (int)Math.Round(total / 4.0)) : TickMs;
+            return;
+        }
+        CalibrationRetry();
+    }
+
+    void CalibrationDone()
+    {
+        TurnByMouse = mouseTesting;
+        mouseTesting = false;
+        turningBack = true;       // then Calibrated (see Calibrate)
+    }
+
+    void CalibrationRetry()
+    {
         calibAttempts++;
+        if (mouseTesting)
+        {
+            // the camera (barely) moved: more mouse steps. After 3 tries it does not follow the mouse: the arrow keys.
+            mouseSteps *= 4;
+            if (calibAttempts >= 3) { mouseTested = true; mouseTesting = false; calibAttempts = 0; }
+            return;
+        }
         if (calibAttempts >= 3) { CalibrationFailed = true; return; }
-        calibSpan *= 2;
-        calibPhase = 0;
+        keySpan *= 2;
     }
 
     // ------------------------------------------------------------------ where are we
@@ -457,8 +548,8 @@ sealed class WalkBrain
             {
                 // Hunting: look all the way round while waiting, so monsters beside and behind the stop show up (they
                 // are chased as soon as they are seen). It waits until the circle is done.
-                cmd.TurnMs = TurnFor((Math.Sign(TurnRate) == 0 ? 1 : Math.Sign(TurnRate)) * 180, 1.0);
-                lookedAround += Math.Max(1, Math.Abs(TurnRate) * TickMs / 1000.0);
+                cmd.TurnMs = SweepUnits;
+                lookedAround += SweepDeg;
                 cmd.Status = Status += ": looking around";
                 if (now >= dwellUntil) dwellUntil = now + TickMs / 1000.0;
             }
@@ -603,9 +694,8 @@ sealed class WalkBrain
             // no map to plan a way round: turn away and walk on, the other way each time. 150 degrees, so it always walks
             // off within 30 degrees of straight back (100 could point it back into a long strip it met at a slant).
             lavaTurnSide = -lavaTurnSide;
-            double perTick = Math.Max(1, Math.Abs(TurnRate) * TickMs / 1000.0);
             int dirKey = Math.Sign(TurnRate) == 0 ? 1 : Math.Sign(TurnRate);
-            recovery.Enqueue(new Phase((int)Math.Ceiling(150 / perTick), false, false, false, lavaTurnSide * dirKey * TickMs, "turning away from the lava"));
+            recovery.Enqueue(new Phase((int)Math.Ceiling(150 / SweepDeg), false, false, false, lavaTurnSide * dirKey * SweepUnits, "turning away from the lava"));
             recovery.Enqueue(new Phase(15, true, false, false, 0, "walking away from the lava"));
         }
     }
@@ -763,12 +853,23 @@ sealed class WalkBrain
 
         if (behind)
         {
-            // turn on the spot until it shows in front of us
-            cmd.TurnMs = TurnFor(dx >= 0 ? 90 : -90, 1.0);
+            // Turn on the spot until it shows in front of us, always the same way (see behindDir). With the mouse in 30
+            // degree steps, not one big jump: it must not jump past the monster to where it shows nowhere.
+            if (behindDir == 0) { behindDir = dx >= 0 ? 1 : -1; behindTurned = 0; }
+            cmd.TurnMs = TurnFor(behindDir * (TurnByMouse ? 30 : 90), 1.0);
+            behindTurned += Math.Abs(cmd.TurnMs * TurnRate / 1000.0);
             cmd.Status = Status = "Monster behind me: turning around";
             chaseSince = -1;
+            if (behindTurned >= 360)
+            {
+                // all the way round and it never showed in front (standing on top of us?): leave monsters behind alone
+                ignoreBehindUntil = now + 6;
+                target = null;
+                behindDir = 0;
+            }
             return;
         }
+        behindDir = 0;
 
         cmd.TurnMs = Math.Abs(yaw) > 2.5 ? TurnFor(yaw) : 0;
         bool close = t.TopY >= s.StopBarY;
@@ -792,15 +893,14 @@ sealed class WalkBrain
         // look all the way round; if nothing, walk a bit, look again
         if (wanderPhase == 0)
         {
-            cmd.TurnMs = TurnFor(Math.Sign(TurnRate) * 180, 1.0);
+            cmd.TurnMs = SweepUnits;
             cmd.Status = Status = "Looking for monsters";
-            double perTick = Math.Abs(TurnRate) * TickMs / 1000.0;
-            if (++wanderTicks * Math.Max(perTick, 1) >= 380) { wanderPhase = 1; wanderTicks = 0; }
+            if (++wanderTicks * SweepDeg >= 380) { wanderPhase = 1; wanderTicks = 0; }
         }
         else if (lavaWays.Any(w => Math.Abs(AngDiff(heading, w.Heading)) <= 45))
         {
             // not on towards the lava it walked into a moment ago (45 degrees either side): turn some more first
-            cmd.TurnMs = TurnFor(Math.Sign(TurnRate) * 90, 1.0);
+            cmd.TurnMs = SweepUnits;
             cmd.Status = Status = "No monster in sight: turning away from the lava";
         }
         else
@@ -842,8 +942,7 @@ sealed class WalkBrain
         recovery.Clear();
         curPhase = null;
         int side = recoveryRound % 2 == 0 ? 1 : -1;
-        double perTick = Math.Max(1, Math.Abs(TurnRate) * TickMs / 1000.0);
-        int turnTicks(double deg) => (int)Math.Ceiling(deg / perTick);
+        int turnTicks(double deg) => (int)Math.Ceiling(deg / SweepDeg);
         int dirKey = Math.Sign(TurnRate) == 0 ? 1 : Math.Sign(TurnRate);
 
         if (recoveryRound == 0)
@@ -857,7 +956,7 @@ sealed class WalkBrain
         {
             double turn = recoveryRound >= 2 ? 120 : 90;
             recovery.Enqueue(new Phase(9, false, true, false, 0, "backing up"));
-            recovery.Enqueue(new Phase(turnTicks(turn), false, false, false, side * dirKey * TickMs, "turning away"));
+            recovery.Enqueue(new Phase(turnTicks(turn), false, false, false, side * dirKey * SweepUnits, "turning away"));
             recovery.Enqueue(new Phase(Math.Min(60, 22 + recoveryRound * 6), true, false, false, 0, "walking around"));
         }
     }

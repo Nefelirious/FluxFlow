@@ -12,6 +12,8 @@ sealed class WalkSim
     public double HeadingNoise = 2, HeadingBias = 0, PinNoise = 0.5;
     public double ArrowDropChance = 0.01;
     public bool CameraWorks = true;
+    public double MouseDegPerCount = 0.35;       // degrees the camera turns per mouse step (Shift-Lock; depends on sensitivity)
+    public bool MouseWorks = true;               // false: the camera does not follow the mouse
     public bool PinsVisible = true;
     public bool Respawn = true;
     public List<PointF> Pins = new();            // map pins in the map frame
@@ -112,7 +114,7 @@ sealed class WalkSim
             if (Now >= dashReadyAt) { shadowUntil = Now + DashSeconds; dashReadyAt = shadowUntil + DashCooldown; Dashes++; }
             else DashesWasted++;
         }
-        if (CameraWorks) Heading = Norm(Heading + RightKeyRate * c.TurnMs / 1000.0);
+        if (CameraWorks) Heading = Norm(Heading + (c.Mouse ? (MouseWorks ? MouseDegPerCount * c.TurnMs : 0) : RightKeyRate * c.TurnMs / 1000.0));
         if (c.Jump) jumpUntil = Now + 0.6;
         bool jumping = Now < jumpUntil;
         double v = (c.Forward ? 1 : 0) - (c.Back ? 0.6 : 0);

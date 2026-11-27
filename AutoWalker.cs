@@ -37,6 +37,8 @@ sealed class AutoWalker : IDisposable
     public bool Dash { get; set; }
     public Keys DashKey { get; set; } = Keys.Q;
     public double DashEvery { get; set; } = 6;
+    /// <summary>Turn the camera with the mouse (much faster) if it follows it; tested when Auto-walk starts. Else the arrow keys.</summary>
+    public bool TurnWithMouse { get; set; } = true;
     /// <summary>What smart hunting has learned. It keeps learning while Hunt is on, even with SmartHunt off.</summary>
     public MobBook Book { get; set; } = new();
     /// <summary>All XP gained so far by the XP counter, or null while the XP counter is off (then nothing is learned).</summary>
@@ -155,6 +157,7 @@ sealed class AutoWalker : IDisposable
                     cfg.AvoidLava = AvoidLava;
                     cfg.Dash = Dash;
                     cfg.DashEvery = DashEvery;
+                    cfg.TurnWithMouse = TurnWithMouse;
                     cfg.ReachPx = ReachPx;
                     cfg.StopBarY = StopBarY;
                     cfg.AimX = AimX;
@@ -274,7 +277,11 @@ sealed class AutoWalker : IDisposable
 
         if (cmd.Dash) TapKey(DashKey);
 
-        if (cmd.TurnMs != 0)
+        if (cmd.TurnMs != 0 && cmd.Mouse)
+        {
+            AutoClicker.MoveMouseBy(cmd.TurnMs);
+        }
+        else if (cmd.TurnMs != 0)
         {
             ushort scan = cmd.TurnMs > 0 ? ScanRight : ScanLeft;
             AntiAfk.SendScanCode(scan, keyUp: false, extended: true);
