@@ -14,6 +14,10 @@ sealed class WalkSim
     public bool CameraWorks = true;
     public double MouseDegPerCount = 0.35;       // degrees the camera turns per mouse step (Shift-Lock; depends on sensitivity)
     public bool MouseWorks = true;               // false: the camera does not follow the mouse
+    // As in the game (F9 walk logs): a big mouse move in one go only partly arrives. Up to this many steps a tick count in
+    // full, of the rest only MouseBurstKeep (0 = no limit).
+    public int MouseBurstSteps;
+    public double MouseBurstKeep = 0.3;
     public bool PinsVisible = true;
     public bool Respawn = true;
     public List<PointF> Pins = new();            // map pins in the map frame
@@ -28,6 +32,7 @@ sealed class WalkSim
     public double BurnSeconds;                   // seconds in lava outside the shadow (what costs health)
     public bool LastDash;                        // the walker pressed the dash key on the last tick
     public bool LastGate;                        // the walker let Auto-attack click on the last tick
+    public bool LastForward;                     // the walker held W on the last tick
     double shadowUntil = -1, dashReadyAt;
     public bool InShadow => Now < shadowUntil;
     public double BarMissChance;                 // a bar is not found on a look (damage numbers, effects, text over it)
@@ -102,6 +107,13 @@ sealed class WalkSim
         return bars;
     }
 
+    double MouseArrives(int steps)
+    {
+        int a = Math.Abs(steps);
+        if (MouseBurstSteps <= 0 || a <= MouseBurstSteps) return steps;
+        return Math.Sign(steps) * (MouseBurstSteps + (a - MouseBurstSteps) * MouseBurstKeep);
+    }
+
     (int Label, bool Warm, long Xp, double Tough) Kind(int i) => i < MobKinds.Count ? MobKinds[i] : (0, false, 0, 1.0);
 
     bool Blocked(double x, double y, bool jumping)
@@ -117,12 +129,13 @@ sealed class WalkSim
         LastTurnMs = c.TurnMs;
         LastDash = c.Dash;
         LastGate = c.AttackGate;
+        LastForward = c.Forward;
         if (c.Dash)
         {
             if (Now >= dashReadyAt) { shadowUntil = Now + DashSeconds; dashReadyAt = shadowUntil + DashCooldown; Dashes++; }
             else DashesWasted++;
         }
-        if (CameraWorks) Heading = Norm(Heading + (c.Mouse ? (MouseWorks ? MouseDegPerCount * c.TurnMs : 0) : RightKeyRate * c.TurnMs / 1000.0));
+        if (CameraWorks) Heading = Norm(Heading + (c.Mouse ? (MouseWorks ? MouseDegPerCount * MouseArrives(c.TurnMs) : 0) : RightKeyRate * c.TurnMs / 1000.0));
         if (c.Jump) jumpUntil = Now + 0.6;
         bool jumping = Now < jumpUntil;
         double v = (c.Forward ? 1 : 0) - (c.Back ? 0.6 : 0);

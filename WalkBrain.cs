@@ -144,6 +144,9 @@ sealed class WalkBrain
     // where it was seen minus the turn since, not still at the same spot on the screen.
     double targetYawSeen, turnedSinceSeen;
     double TargetYawNow => targetYawSeen - turnedSinceSeen;
+    double headingSeen;                       // the minimap heading when the target was last seen
+    double afterFight;                        // degrees still to look round after a fight before walking on (Hunt)
+    int missedLooks;                          // looks in a row our monster was not found on
     // A monster behind: the way it turns to it (+1 right, -1 left, 0 = none yet), kept until the monster shows in front.
     // Right behind, its bar is near the middle of the screen and which side it is on flips with every small turn.
     int behindDir;
@@ -197,9 +200,12 @@ sealed class WalkBrain
     static double AngDiff(double a, double b) { double d = (a - b) % 360; if (d > 180) d -= 360; if (d <= -180) d += 360; return d; }
     static double Dist(double dx, double dy) => Math.Sqrt(dx * dx + dy * dy);
 
-    // With the mouse: at most this much turn in one step when aiming, and this much per step when turning on the spot to
-    // look around (bars are looked for every second step, and the screen shows about 50 degrees either side).
-    const double MouseAimDeg = 90, MouseSweepDeg = 20;
+    // With the mouse: at most this much turn in one step, when aiming and when turning on the spot to look around. In the
+    // game a big mouse move in one go only partly arrives (F9 walk logs: about 0.27 degrees a step for small moves, 0.1
+    // for 200-700 steps at once), so learning from big moves and correcting with small ones overshot every step. Kept
+    // moderate, the moves count the same whatever their size (still about twice as fast as the arrow keys).
+    const double MouseAimDeg = 15, MouseSweepDeg = 15;
+    const double MouseGain = 0.7;             // turn this share of the way a step (the arrow keys: 0.85)
     const int MouseCalibSteps = 10;           // mouse steps per tick in the first test turn (x4 if the camera barely moved)
 
     int UnitsFor(double deg) => Math.Abs(TurnRate) < 1e-6 ? 0 : (int)Math.Round(Math.Abs(deg / TurnRate * 1000));
@@ -213,6 +219,7 @@ sealed class WalkBrain
     int TurnFor(double deg, double gain = 0.85)
     {
         if (Math.Abs(TurnRate) < 1e-6) return 0;
+        if (TurnByMouse && gain < 1) gain = Math.Min(gain, MouseGain);
         double units = deg / TurnRate * 1000 * gain;
         units = Math.Clamp(units, -MaxTurnUnits, MaxTurnUnits);
         if (TurnByMouse) return Math.Abs(units * TurnRate / 1000) < 0.75 ? 0 : (int)Math.Round(units);
@@ -257,7 +264,12 @@ sealed class WalkBrain
             if (bars.Count > 0)
             {
                 // (null: our monster was not found on this look, but it was seen just now: keep going for it)
-                if (PickTarget(bars) is MobFinder.Bar picked) { target = picked; targetTime = now; targetYawSeen = YawOf(picked); turnedSinceSeen = 0; }
+                if (PickTarget(bars) is MobFinder.Bar picked)
+                {
+                    missedLooks = 0;
+                    if (target == null) afterFight = 0;   // a monster in sight: no more looking round for one
+                    target = picked; targetTime = now; targetYawSeen = YawOf(picked); turnedSinceSeen = 0; headingSeen = heading;
+                }
             }
             else if (o.Bars.Count > 0 || now - targetTime > 0.8) target = null;
         }
@@ -332,6 +344,15 @@ sealed class WalkBrain
         else if (chasing)
         {
             Chase(cmd);
+            if (now - lastNearTime < 0.3) afterFight = 360;      // fighting: when it is over, look round for the next one
+        }
+        else if (s.Hunt && afterFight > 0)
+        {
+            // The monster is gone (killed). Others are often right next to us: look round once before walking on.
+            chaseSince = -1;
+            cmd.TurnMs = SweepUnits;
+            afterFight -= SweepDeg;
+            cmd.Status = Status = "Looking round for the next monster";
         }
         else if (haveRoute)
         {
@@ -370,9 +391,11 @@ sealed class WalkBrain
     void LearnTurn()
     {
         if (double.IsNaN(lastHeading)) { lastHeading = heading; accTurnMs = 0; return; }
-        if (!Calibrated || (TurnByMouse ? Math.Abs(accTurnMs * TurnRate / 1000) < 6 : Math.Abs(accTurnMs) < 60)) return;   // about 6 degrees turned
+        // about 6 degrees turned with the arrow keys; with the mouse 20 (the minimap arrow reads a few degrees off now and
+        // then: small turns read as turning more than they did, and pushed the number up)
+        if (!Calibrated || (TurnByMouse ? Math.Abs(accTurnMs * TurnRate / 1000) < 20 : Math.Abs(accTurnMs) < 60)) return;
         double delta = AngDiff(heading, lastHeading);
-        if (Math.Abs(delta) >= 4)
+        if (Math.Abs(delta) >= (TurnByMouse ? 10 : 4))
         {
             double obs = delta / accTurnMs * 1000;
             if (Math.Sign(obs) == Math.Sign(TurnRate) && Math.Abs(obs) > Math.Abs(TurnRate) * 0.4 && Math.Abs(obs) < Math.Abs(TurnRate) * 2.5)
@@ -454,8 +477,9 @@ sealed class WalkBrain
             if (Math.Abs(delta) >= 60) { CalibrationDone(); return; }   // already a big turn: a good number
             refining = true;
             int total = UnitsFor(90);
-            calibSpan = mouseTesting ? 4 : Math.Max(4, (int)Math.Ceiling(total / (double)TickMs));
-            calibStep = mouseTesting ? Math.Max(1, (int)Math.Round(total / 4.0)) : TickMs;
+            // (the mouse in moves of at most MouseAimDeg, as it will turn later: big moves in one go count for less)
+            calibSpan = Math.Max(4, (int)Math.Ceiling(total / (double)(mouseTesting ? Math.Max(1, UnitsFor(MouseAimDeg)) : TickMs)));
+            calibStep = mouseTesting ? Math.Max(1, (int)Math.Round(total / (double)calibSpan)) : TickMs;
             return;
         }
         CalibrationRetry();
@@ -789,7 +813,8 @@ sealed class WalkBrain
     void SteerTo(Cmd cmd, double desired, double walkWithin)
     {
         double err = AngDiff(desired, heading);
-        cmd.TurnMs = Math.Abs(err) > 3 ? TurnFor(err) : 0;
+        // (with the mouse not for under 4 degrees: the minimap arrow reads a few degrees off now and then)
+        cmd.TurnMs = Math.Abs(err) > (TurnByMouse ? 4 : 3) ? TurnFor(err) : 0;
         cmd.Forward = Math.Abs(err) <= walkWithin;
     }
 
@@ -842,25 +867,36 @@ sealed class WalkBrain
             MobFinder.Bar old = target.Value;
             // where the old target should show now: the camera has turned since (a monster beside or behind shows no
             // direction, so that one is looked for where it was)
+            // (by the turn the minimap arrow shows: in the game the mouse does not always turn the camera as much as asked)
             double oldX = old.CenterX;
+            bool oldNear = old.TopY >= s.StopBarY - 120 && old.TopY <= 900;
             if (old.TopY <= 900)
             {
-                double yawNow = TargetYawNow;
+                double yawNow = targetYawSeen - AngDiff(heading, headingSeen);
                 oldX = Math.Abs(yawNow) < 80 ? s.AimX + Focal * Math.Tan(yawNow * Math.PI / 180) : (yawNow > 0 ? 99999 : -99999);
             }
             MobFinder.Bar? same = null;
             double bestD = double.MaxValue;
             foreach (var b in cands)
             {
+                // (a monster close by moves across the screen fast when we walk or it moves: a wider window)
                 double dx = Math.Abs(b.CenterX - oldX), dy = Math.Abs(b.TopY - old.TopY);
-                if (dx > 260 || dy > 160) continue;
-                // its health only goes down: a fuller bar is another monster (two near each other on screen got mixed up)
-                if (b.Hp > old.Hp + 0.15f) continue;
+                if (dx > (oldNear ? 420 : 260) || dy > 160) continue;
                 if (dx + dy < bestD) { bestD = dx + dy; same = b; }
             }
-            // not found: still there (missed on this look) unless it was nearly dead
-            // (one that was behind: a bar in front now is most likely it, turned into view)
-            if (!same.HasValue && old.Hp > 0.2f && old.TopY <= 900) return null;
+            if (!same.HasValue && old.TopY <= 900)
+            {
+                // Not found. Close by, being hit: most likely it died (Imps die in one hit), so on to the nearest other
+                // one in front, if any. Otherwise it was missed on this look (damage numbers, effects): keep going for it.
+                // (one that was behind: a bar in front now is most likely it, turned into view)
+                // (two looks in a row with another one close by, three with one further off: a dead one stays gone, a
+                // missed one is mostly back on the next look)
+                bool otherNear = cands.Any(b => b.TopY <= 900 && b.TopY >= s.StopBarY - 120);
+                bool other = cands.Any(b => b.TopY <= 900);
+                missedLooks++;
+                if (old.Hp <= 0.2f || (oldNear && (otherNear ? missedLooks >= 2 : other && missedLooks >= 3))) return fresh;
+                return null;
+            }
             // fighting it (close): stay on it until it is gone, whatever else shows up (bars bob as monsters move and get hit)
             if (same.HasValue && same.Value.TopY >= s.StopBarY - 120) return same.Value;
             if (same.HasValue)
@@ -908,7 +944,7 @@ sealed class WalkBrain
             // Turn on the spot until it shows in front of us, always the same way (see behindDir). With the mouse in 30
             // degree steps, not one big jump: it must not jump past the monster to where it shows nowhere.
             if (behindDir == 0) { behindDir = dx >= 0 ? 1 : -1; behindTurned = 0; }
-            cmd.TurnMs = TurnFor(behindDir * (TurnByMouse ? 30 : 90), 1.0);
+            cmd.TurnMs = TurnFor(behindDir * (TurnByMouse ? MouseAimDeg : 90), 1.0);
             behindTurned += Math.Abs(cmd.TurnMs * TurnRate / 1000.0);
             cmd.Status = Status = "Monster behind me: turning around";
             chaseSince = -1;
@@ -925,7 +961,11 @@ sealed class WalkBrain
 
         cmd.TurnMs = Math.Abs(yaw) > 2.5 ? TurnFor(yaw) : 0;
         bool close = t.TopY >= s.StopBarY;
-        cmd.Forward = !close && Math.Abs(yaw) < 25;
+        // Walk to it only if it was seen on the last look or two (not to a monster that may have died: that walked on
+        // past the others), and when it is near only if it is nearly straight ahead (else it walked past it).
+        bool seenJustNow = now - targetTime < 0.2;
+        bool nearIt = t.TopY >= s.StopBarY - 120;
+        cmd.Forward = !close && seenJustNow && Math.Abs(yaw) < (nearIt ? 12 : 25);
         bool near = t.TopY >= s.StopBarY - 120 && Math.Abs(yaw) < 25;
         if (near) lastNearTime = now;
         cmd.AttackGate = near || now - lastNearTime < 0.6;

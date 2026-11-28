@@ -166,11 +166,11 @@ static class MobBookTests
         double smartShare = smartBrute / (double)Math.Max(1, smartBoth), plainShare = plainBrute / (double)Math.Max(1, plainBoth);
         T.Check(smartShare >= 0.75, "when Imps and Brutes are both in sight it goes for the Brute most of the time",
             $"smart {smartShare:P0} of {smartBoth} moments, nearest-first {plainShare:P0}");
-        // The gain is limited here: only 2 of 8 monsters are Brutes and each one has to be walked to. It depends a lot on
-        // the fields: over sets of 40 fields it measured -8% to +35%, so 160 fields are used. Over those it measured +10%
-        // before the turning fixes of V2 beta 6 and +6% after (both kinds of hunting earn more with them, plain hunting
-        // the most); the check only asks for a clear gain.
-        T.Check(smartXp >= plainXp * 1.05, $"smart hunting earns more XP over {fields} fields (at least 5%)",
+        // It used to earn more (+6 to +12% over these fields). Since V2 beta 8 hunting looks round after each kill for the
+        // next monster, which helps nearest-first a lot more (+39% XP here, smart +24%): the nearest one is found at once,
+        // the better one is often further off. Looking all the way round first and then going for the best one seen
+        // measured -12%. So smart hunting now only has to choose the better monster and not cost much XP.
+        T.Check(smartXp >= plainXp * 0.9, $"smart hunting earns about as much XP as nearest-first over {fields} fields (at least 90%)",
             $"smart {smartXp} XP ({smartKills} kills) vs nearest-first {plainXp} XP ({plainKills} kills), +{(smartXp / (double)plainXp - 1):P0}");
         Console.WriteLine($"        (smart {smartXp} XP vs nearest-first {plainXp} XP: +{(smartXp / (double)plainXp - 1):P0}; Brute chosen {smartShare:P0} vs {plainShare:P0})");
     }

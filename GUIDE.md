@@ -70,7 +70,8 @@ They work from anywhere, also while the game is in front.
   - **Walk the stops:** in a loop, or back and forth.
   - **Wait at each stop:** a few seconds at every marker.
   - **Hunt monsters I can see:** walks up to monsters and fights them, charged ones too. Use this in Purgatory. At
-    each stop it turns all the way around once, so it also finds monsters beside and behind you.
+    each stop and after each kill it turns all the way around once (stopping as soon as it sees one), so it also finds
+    monsters beside and behind you.
   - **Turn on Auto-attack too:** clicks only when a monster is close, also at the stops.
   - **Smart hunting:** see below.
   - **Back out of lava:** off by default, so it runs straight through lava. That hurts the least when your route has
@@ -100,7 +101,8 @@ They work from anywhere, also while the game is in front.
     again.
 - **Smart hunting (optional, only with Hunt):** learns how much XP each kind of monster gives and how long it takes to
   kill, and goes for the best XP per second first. **What smart hunting learned** shows the table, and **Forget**
-  starts over.
+  starts over. Since Hunt looks round for the next monster after each kill, plain Hunt earns about as much in tests, so
+  this is only worth trying where some monsters give far more XP than the others.
 
 ### Route
 
