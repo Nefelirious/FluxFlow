@@ -40,7 +40,7 @@ sealed class WalkBrain
         public bool PingPong;                 // false: loop A B C A B C ...   true: A B C B A B C ...
         public double DwellSeconds = 3;       // wait this long at every stop
         public bool Hunt;                     // chase monsters that are seen
-        public bool AttackAtStops = true;     // allow clicking while waiting at a stop
+        public bool AttackAtStops = true;     // allow clicking while waiting at a stop, while a monster is near
         public bool AvoidLava;                // back out of lava and learn a way around (off: walk straight through, as V1.5)
         public bool Dash;                     // press the dash key (the game's shadow mode) on long walks and to cross lava
         public double DashEvery = 6;          // at most this often (s): the shadow lasts about 3 s, then about 3 s cooldown
@@ -151,6 +151,8 @@ sealed class WalkBrain
     double ignoreBehindUntil = -100;          // a full circle did not bring it in front: monsters behind are left alone
     double chaseSince = -1, chaseBestY = 0, chaseBestYTime;
     double lastNearTime = -100;
+    double monsterNearAt = -100;              // last look that showed a monster near (close in front, or beside/behind)
+    bool MonsterNear => now - monsterNearAt < 0.6;
 
     // wandering
     int wanderPhase, wanderTicks;
@@ -249,9 +251,14 @@ sealed class WalkBrain
         while (huntLavaTimes.Count > 0 && now - huntLavaTimes.Peek() > 240) huntLavaTimes.Dequeue();
         if (o.Bars != null)
         {
+            if (o.Bars.Any(b => b.TopY >= s.StopBarY - 120)) monsterNearAt = now;
             IReadOnlyList<MobFinder.Bar> bars = lavaWays.Count == 0 || !s.AvoidLava ? o.Bars : o.Bars.Where(b => !TowardLava(b)).ToList();
             if (now < ignoreBehindUntil) bars = bars.Where(b => b.TopY <= 900).ToList();
-            if (bars.Count > 0) { target = PickTarget(bars); targetTime = now; targetYawSeen = YawOf(target.Value); turnedSinceSeen = 0; }
+            if (bars.Count > 0)
+            {
+                // (null: our monster was not found on this look, but it was seen just now: keep going for it)
+                if (PickTarget(bars) is MobFinder.Bar picked) { target = picked; targetTime = now; targetYawSeen = YawOf(picked); turnedSinceSeen = 0; }
+            }
             else if (o.Bars.Count > 0 || now - targetTime > 0.8) target = null;
         }
         TargetSeen = target != null && now - targetTime <= 0.8;
@@ -542,7 +549,7 @@ sealed class WalkBrain
 
         if (dwellUntil >= 0)
         {
-            cmd.AttackGate = s.AttackAtStops;
+            cmd.AttackGate = s.AttackAtStops && MonsterNear;   // only with a monster near, not all the time at every stop
             cmd.Status = Status = $"Waiting at stop {WaypointIndex + 1} of {map.Route.Count}";
             if (s.Hunt && lookedAround < 360)
             {
@@ -570,7 +577,7 @@ sealed class WalkBrain
             throughLava = false;
             dwellUntil = now + Math.Max(0.1, s.DwellSeconds);
             lookedAround = 0;
-            cmd.AttackGate = s.AttackAtStops;
+            cmd.AttackGate = s.AttackAtStops && MonsterNear;   // only with a monster near, not all the time at every stop
             cmd.Status = Status = $"Reached stop {WaypointIndex + 1} of {map.Route.Count}";
             return;
         }
@@ -582,6 +589,38 @@ sealed class WalkBrain
         cmd.Status = Status = throughLava
             ? $"Lava! No way around it found: walking straight through to stop {WaypointIndex + 1} of {map.Route.Count}"
             : $"Walking to stop {WaypointIndex + 1} of {map.Route.Count} ({dist:0} px away)" + (detourSide != 0 ? ", around lava" : "");
+    }
+
+    // ------------------------------------------------------------------ F9 walk log
+    /// <summary>The first line of the F9 walk log: how it turns, and the screen settings.</summary>
+    public string LogHeader() =>
+        $"turning with the {(TurnByMouse ? "mouse" : "arrow keys")}: {TurnRate / 1000:0.####} deg per {(TurnByMouse ? "mouse step" : "ms of RIGHT arrow")}" +
+        $", test turn {(Calibrated ? "done" : CalibrationFailed ? "FAILED" : "not done")}; aim x {s.AimX:0}, close at bar y {s.StopBarY:0}" +
+        $"; hunt {(s.Hunt ? "on" : "off")}, attack at stops {(s.AttackAtStops ? "on" : "off")}, dash {(s.Dash ? "on" : "off")}";
+
+    /// <summary>
+    /// One line of the F9 walk log for a step: what it saw (heading, place, monster bars on a look), what it picked and
+    /// what it did. The walker keeps the last 30 s of these; F9 saves them, to see what went wrong in the game.
+    /// </summary>
+    public string LogLine(Obs o, Cmd c)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append(o.Now.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+        sb.Append(o.HaveHeading ? $" head {o.Heading:0}" : " head ?");
+        sb.Append(Pos is PointF p ? $" at ({p.X:0.0},{p.Y:0.0})" : " at ?");
+        if (Lost) sb.Append(" LOST");
+        if (o.Bars != null)
+            sb.Append(o.Bars.Count == 0 ? " | bars none" : " | bars " + string.Join(" ", o.Bars.Select(b => $"({b.CenterX:0},{b.TopY:0} {b.Hp * 100:0}%)")));
+        sb.Append(Chasing is MobFinder.Bar t ? $" | target ({t.CenterX:0},{t.TopY:0} {t.Hp * 100:0}%) yaw {TargetYawNow:0}" : " | target none");
+        if (c.TurnMs != 0) sb.Append($" | turn {c.TurnMs * TurnRate / 1000:0.#} deg ({c.TurnMs} {(c.Mouse ? "mouse" : "ms")})");
+        if (c.Forward) sb.Append(" W");
+        if (c.Back) sb.Append(" S");
+        if (c.Jump) sb.Append(" jump");
+        if (c.Dash) sb.Append(" dash");
+        if (c.AttackGate) sb.Append(" click");
+        if (o.InLava) sb.Append(" LAVA");
+        sb.Append(" | ").Append(c.Status);
+        return sb.ToString();
     }
 
     // ------------------------------------------------------------------ dash
@@ -755,7 +794,12 @@ sealed class WalkBrain
     }
 
     // ------------------------------------------------------------------ monsters
-    MobFinder.Bar PickTarget(IReadOnlyList<MobFinder.Bar> bars)
+    /// <summary>
+    /// The monster to go for, from the bars of this look. Null: keep the one we are after, as it is (its bar was not found
+    /// on this look; in the game that happens now and then, with damage numbers, hit effects or the player's title over
+    /// it). Taking another monster the moment our own was missed made it flip between monsters.
+    /// </summary>
+    MobFinder.Bar? PickTarget(IReadOnlyList<MobFinder.Bar> bars)
     {
         // Real bars are never this high on screen; ignore anything above it.
         var cands = bars.Where(b => b.TopY >= 150).ToList();
@@ -810,13 +854,21 @@ sealed class WalkBrain
             {
                 double dx = Math.Abs(b.CenterX - oldX), dy = Math.Abs(b.TopY - old.TopY);
                 if (dx > 260 || dy > 160) continue;
+                // its health only goes down: a fuller bar is another monster (two near each other on screen got mixed up)
+                if (b.Hp > old.Hp + 0.15f) continue;
                 if (dx + dy < bestD) { bestD = dx + dy; same = b; }
             }
+            // not found: still there (missed on this look) unless it was nearly dead
+            // (one that was behind: a bar in front now is most likely it, turned into view)
+            if (!same.HasValue && old.Hp > 0.2f && old.TopY <= 900) return null;
+            // fighting it (close): stay on it until it is gone, whatever else shows up (bars bob as monsters move and get hit)
+            if (same.HasValue && same.Value.TopY >= s.StopBarY - 120) return same.Value;
             if (same.HasValue)
             {
                 if (score == null)
                 {
-                    if (fresh.TopY < same.Value.TopY + 70) return same.Value;
+                    // (a lot: 100 px. Bars bob up and down as monsters move, and two at about the same distance swapped)
+                    if (fresh.TopY < same.Value.TopY + 100) return same.Value;
                 }
                 else if (same.Value.TopY >= s.StopBarY - 120 || score(same.Value) * 1.25 >= score(fresh))
                 {

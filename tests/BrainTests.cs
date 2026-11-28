@@ -101,7 +101,11 @@ static class BrainTests
 
         // 5 --------------------------------------------------------------- waits at stops and lets the clicker run
         {
+            // (a monster that does not die stands at each stop: the clicker only runs at a stop with a monster near)
             var (map, sim) = Course();
+            sim.Respawn = false;
+            foreach (int stop in new[] { 1, 2 })
+                sim.Mobs.Add((map.Pins[stop].X, map.Pins[stop].Y + 2 * WalkSim.PxPerStud, 1e9, 0));
             map.Route.AddRange(new[] { 1, 2 });
             var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 6, AttackAtStops = true });
             double firstArrive = -1, gateAtStop = 0, movedWhileGate = 0;
@@ -370,6 +374,95 @@ static class BrainTests
                 sim.Run(brain, 20, () => sim.Kills >= 1);
                 T.Check(sim.Kills >= 1 && sim.Now - start < 8 && reversals <= 1, $"several monsters near ({what}): goes for one without turning back and forth",
                     $"first kill after {sim.Now - start:0.0} s, {reversals} turn reversals, kills {sim.Kills}");
+            }
+        }
+
+        // 20 -------------------------------------------------------------- the line for the F9 walk log
+        {
+            var sim = new WalkSim { X = 0, Y = 0, Heading = 0, Respawn = false };
+            sim.Mobs.Add((7 * WalkSim.PxPerStud, -12 * WalkSim.PxPerStud, 1.0, 0));   // ahead, to the right: it turns to it
+            var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true, TurnWithMouse = true });
+            sim.Run(brain, 8, () => brain.Calibrated);
+            string line = "";
+            for (int i = 0; i < 4 && !line.Contains("bars "); i++)
+            {
+                var o = sim.Observe();
+                var c = brain.Step(o);
+                line = brain.LogLine(o, c);
+                sim.Apply(c, 0.08);
+            }
+            T.Check(line.Contains("bars (") && line.Contains("target (") && line.Contains("turn ") && line.Contains("mouse") && line.Contains("Chasing"),
+                "F9 walk log: one line per step with the bars seen, the monster picked, the turn and the status", line);
+            T.Check(brain.LogHeader().Contains("mouse") && brain.LogHeader().Contains("deg"), "F9 walk log: a first line says how it turns", brain.LogHeader());
+        }
+
+        // 19 -------------------------------------------------------------- Auto-attack at stops only with a monster near
+        {
+            foreach (bool hunt in new[] { false, true })
+            {
+                // no monster anywhere: it never clicks while waiting at the stops
+                var (map, sim) = Course();
+                map.Route.AddRange(new[] { 1, 2 });
+                var brain = new WalkBrain(new WalkBrain.Settings { Map = map, Hunt = hunt, DwellSeconds = 2, AttackAtStops = true });
+                int waiting = 0, clicking = 0;
+                sim.OnTick = (b, dt) => { if (b.Status.StartsWith("Waiting")) { waiting++; if (sim.LastGate) clicking++; } };
+                sim.Run(brain, 120, () => brain.Laps >= 2);
+                T.Check(waiting > 20 && clicking == 0, $"Auto-attack, no monster near ({(hunt ? "hunting" : "not hunting")}): no clicking at the stops",
+                    $"clicking on {clicking} of {waiting} waiting steps");
+            }
+            foreach (var (what, mx, my) in new[] { ("close in front", 90.0, -20 - 4 * WalkSim.PxPerStud), ("right beside", 90 + 3 * WalkSim.PxPerStud, -20.0) })
+            {
+                // a monster at the stop (not hunting, so it does not go for it): it clicks while one is near
+                var (map, sim) = Course();
+                sim.X = 90; sim.Y = -20; sim.Heading = 0; sim.Respawn = false;
+                sim.Mobs.Add((mx, my, 1e9, 0));                    // does not die
+                map.Route.Add(1);
+                var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 30, AttackAtStops = true });
+                int waiting = 0, clicking = 0;
+                sim.OnTick = (b, dt) => { if (b.Status.StartsWith("Waiting")) { waiting++; if (sim.LastGate) clicking++; } };
+                sim.Run(brain, 25);
+                T.Check(waiting > 20 && clicking >= waiting * 0.8, $"Auto-attack at a stop, a monster {what}: it clicks",
+                    $"clicking on {clicking} of {waiting} waiting steps");
+            }
+        }
+
+        // 18 -------------------------------------------------------------- bars missed now and then, bobbing: stay on one monster
+        {
+            // In the game a monster's bar is not found on every look (damage numbers, hit effects, the player's title
+            // over it) and bars bob as monsters move and get hit. It must stay on its monster through that, not take
+            // another one the moment its own is missed, and not walk off after one hit.
+            foreach (bool mouse in new[] { false, true })
+            {
+                var sim = new WalkSim { X = 0, Y = 0, Heading = 0, BarMissChance = 0.3, BarBob = 45, MobSpeed = 2, KnockbackPx = 1.0 };
+                foreach (double bearing in new[] { -50.0, -10.0, 25.0, 70.0 })
+                {
+                    double a = bearing * Math.PI / 180, r = 22 * WalkSim.PxPerStud;
+                    sim.Mobs.Add((Math.Sin(a) * r, -Math.Cos(a) * r, 1.0, 0));
+                }
+                var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true, TurnWithMouse = mouse });
+                sim.Run(brain, 8, () => brain.Calibrated);
+                int switches = 0, reversals = 0, lastSign = 0;
+                float lastHp = -1;
+                MobFinder.Bar? last = null;
+                sim.OnTick = (b, dt) =>
+                {
+                    var t = b.Chasing;
+                    // a switch: it was fighting a monster that was not dying, and now it is after one in a different spot
+                    if (last is MobFinder.Bar l && t is MobFinder.Bar n && l.TopY >= 560 && l.TopY <= 900 && l.Hp > 0.25 &&
+                        (Math.Abs(n.CenterX - l.CenterX) > 300 || Math.Abs(n.Hp - l.Hp) > 0.5))
+                        switches++;
+                    last = t;
+                    if (t == null || sim.LastTurnMs == 0 || t.Value.TopY > 900) return;
+                    int sg = Math.Sign(sim.LastTurnMs);
+                    if (lastSign != 0 && sg != lastSign) reversals++;
+                    lastSign = sg;
+                };
+                sim.Run(brain, 90);
+                // (before: 37 switches with the arrow keys, 18 with the mouse; a few remain in a crowd, mostly from a monster to
+                // one side to the one right in front that is being hit too)
+                T.Check(sim.Kills >= 10 && switches <= 10 && reversals <= sim.Kills * 2,
+                    $"bars missed 30% of the time and bobbing ({(mouse ? "mouse" : "arrow keys")}): stays on one monster until it dies",
+                    $"{sim.Kills} kills in 90 s, {switches} switches away from a monster it was fighting, {reversals} turn reversals");
             }
         }
 

@@ -33,7 +33,7 @@ They work from anywhere, also while the game is in front.
 | F6 | Auto-walk on/off |
 | F7 | Auto-attack on/off |
 | F8 | Auto-fish on/off |
-| F9 | Save debug pictures of what the tools see |
+| F9 | Save debug pictures of what the tools see (and, while Auto-walk runs, its last 30 seconds) |
 | F10 | Scan the map markers for a route |
 
 ## The pages
@@ -71,7 +71,7 @@ They work from anywhere, also while the game is in front.
   - **Wait at each stop:** a few seconds at every marker.
   - **Hunt monsters I can see:** walks up to monsters and fights them, charged ones too. Use this in Purgatory. At
     each stop it turns all the way around once, so it also finds monsters beside and behind you.
-  - **Turn on Auto-attack too:** clicks only when a monster is close, or at a stop.
+  - **Turn on Auto-attack too:** clicks only when a monster is close, also at the stops.
   - **Smart hunting:** see below.
   - **Back out of lava:** off by default, so it runs straight through lava. That hurts the least when your route has
     to cross lava. When it's on, it backs out when "The lava burns!" shows and remembers the spot, so it walks around

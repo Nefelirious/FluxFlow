@@ -199,6 +199,8 @@ partial class MainForm
         {
             string text = AutoFisher.SaveDebugSnapshot();
             string walk = AutoWalker.SaveDebug();
+            string log = _walker.SaveLog();
+            if (log.Length > 0) walk = (walk + " " + log).Trim();
             return walk.Length > 0 ? text + " " + walk : text;
         });
         SetStatus(message);

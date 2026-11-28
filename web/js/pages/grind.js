@@ -168,7 +168,7 @@ function walkCard() {
     row('Walk the stops', segmented('walk.mode')),
     row('Wait at each stop', stepper('walk.dwell', { suffix: ' s' })),
     row('Hunt monsters I can see', toggle('walk.hunt'), 'Walks up to them. Use this in Purgatory.'),
-    row('Turn on Auto-attack too', toggle('walk.attackToo'), 'It only clicks when a monster is close, or at a stop.'),
+    row('Turn on Auto-attack too', toggle('walk.attackToo'), 'It only clicks when a monster is close, also at the stops.'),
     row('Smart hunting', toggle('walk.smart'), 'Best XP per second first. Only while Hunt is on.'),
     row('Back out of lava', toggle('walk.avoidLava'),
       'When "The lava burns!" shows, it backs out and learns a way around. Off: it runs straight through, which hurts ' +

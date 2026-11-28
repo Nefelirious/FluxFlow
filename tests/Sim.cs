@@ -27,9 +27,13 @@ sealed class WalkSim
     public int Dashes, DashesWasted;             // dashes that worked, and presses while it was not ready
     public double BurnSeconds;                   // seconds in lava outside the shadow (what costs health)
     public bool LastDash;                        // the walker pressed the dash key on the last tick
+    public bool LastGate;                        // the walker let Auto-attack click on the last tick
     double shadowUntil = -1, dashReadyAt;
     public bool InShadow => Now < shadowUntil;
-    public int BarsEvery = 2;                    // look for monster bars every Nth step (as the real walker does)
+    public double BarMissChance;                 // a bar is not found on a look (damage numbers, effects, text over it)
+    public double BarBob;                        // bars bob up and down by up to this many px (moving, getting hit)
+    public int BarsEvery = 2;
+    public IReadOnlyList<MobFinder.Bar>? LastSeenBars;   // the bars the walker was given on its last look (null: no look)                    // look for monster bars every Nth step (as the real walker does)
     int observeCount;
     bool wasInLava, wasBurning;
     double warningUntil = -1;
@@ -65,6 +69,7 @@ sealed class WalkSim
             }
         o.PinOffsets = offs;
         o.Bars = observeCount++ % BarsEvery == 0 ? VisibleBars() : null;
+        LastSeenBars = o.Bars;
         o.InLava = (InLava && !InShadow) || Now < warningUntil;
         return o;
     }
@@ -84,13 +89,15 @@ sealed class WalkSim
             double ld = (dx * -fy + dy * fx) / PxPerStud;              // studs to the right
             double dist = Math.Sqrt(fd * fd + ld * ld);
             if (dist > 130) continue;                                  // too far for a name bar to show
+            if (BarMissChance > 0 && Rng.NextDouble() < BarMissChance) continue;
+            float bob = BarBob > 0 ? (float)((Rng.NextDouble() * 2 - 1) * BarBob) : 0f;
             if (fd > 1.5)
             {
                 double yaw = Math.Atan2(ld, fd);
                 if (Math.Abs(yaw) < 40 * Math.PI / 180)
-                    bars.Add(new MobFinder.Bar((float)(1230 + 1028 * Math.Tan(yaw)), (float)Math.Max(200, 720 - 22 * fd), 1f, kind.Label, kind.Warm));
+                    bars.Add(new MobFinder.Bar((float)(1230 + 1028 * Math.Tan(yaw)), (float)Math.Max(200, 720 - 22 * fd) + bob, (float)Math.Clamp(m.hp, 0, 1), kind.Label, kind.Warm));
             }
-            else if (dist < 14) bars.Add(new MobFinder.Bar((float)(1230 + ld * 30), 1100f, 1f, kind.Label, kind.Warm));   // beside/behind: low on the screen
+            else if (dist < 14) bars.Add(new MobFinder.Bar((float)(1230 + ld * 30), 1100f, (float)Math.Clamp(m.hp, 0, 1), kind.Label, kind.Warm));   // beside/behind: low on the screen
         }
         return bars;
     }
@@ -109,6 +116,7 @@ sealed class WalkSim
     {
         LastTurnMs = c.TurnMs;
         LastDash = c.Dash;
+        LastGate = c.AttackGate;
         if (c.Dash)
         {
             if (Now >= dashReadyAt) { shadowUntil = Now + DashSeconds; dashReadyAt = shadowUntil + DashCooldown; Dashes++; }

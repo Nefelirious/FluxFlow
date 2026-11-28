@@ -110,6 +110,7 @@ sealed class AutoWalker : IDisposable
         var clock = Stopwatch.StartNew();
         var cfg = new WalkBrain.Settings();
         var brain = new WalkBrain(cfg);
+        lock (_logLock) _log.Clear();
         HashSet<int> pids = new();
         long nextPidRefresh = 0;
         long lastJumpMs = -10000;
@@ -174,7 +175,7 @@ sealed class AutoWalker : IDisposable
                         obs.PinOffsets = mini.Pins.Select(p => new PointF(p.X - MinimapReader.Center.X, p.Y - MinimapReader.Center.Y)).ToList();
                     }
                     obs.InLava = (AvoidLava || Dash) && ReadLava(client);   // Dash: the warning says when to dash
-                    if (Hunt && tick % 2 == 0)
+                    if ((Hunt || AttackAtStops) && tick % 2 == 0)   // (at stops it only clicks with a monster near)
                     {
                         lastBars = ReadBars(client);
                         obs.Bars = lastBars;
@@ -190,9 +191,12 @@ sealed class AutoWalker : IDisposable
                     {
                         ReleaseKeys();
                         _gate = false;
+                        AddLog($"{obs.Now:0.00} Roblox not in front: keys let go, nothing done");
                         continue;
                     }
                     Execute(cmd, clock, ref lastJumpMs);
+                    AddLog(brain.LogLine(obs, cmd));
+                    if (tick % 25 == 1) lock (_logLock) _logHeader = brain.LogHeader();
                     _gate = cmd.AttackGate;
                     _status = cmd.Status;
 
@@ -401,6 +405,43 @@ sealed class AutoWalker : IDisposable
     }
 
     // ------------------------------------------------------------------ troubleshooting pictures (F9)
+
+    // The walker's last 30 s, one line a step (see WalkBrain.LogLine): F9 saves it, to see what went wrong in the game.
+    readonly object _logLock = new();
+    readonly Queue<string> _log = new();
+    string _logHeader = "";
+    const int LogLines = 400;                 // about 30 s at 80 ms a step
+
+    void AddLog(string line)
+    {
+        lock (_logLock)
+        {
+            _log.Enqueue(line);
+            while (_log.Count > LogLines) _log.Dequeue();
+        }
+    }
+
+    /// <summary>Saves the walker's last 30 s (F9) next to the other debug files. Returns a short message, "" when there is nothing.</summary>
+    public string SaveLog()
+    {
+        string[] lines;
+        string header;
+        lock (_logLock) { lines = _log.ToArray(); header = _logHeader; }
+        if (lines.Length == 0) return "";
+        try
+        {
+            string dir = Path.Combine(AppPaths.DataDir, "debug");
+            Directory.CreateDirectory(dir);
+            File.WriteAllLines(Path.Combine(dir, $"walk-log-{DateTime.Now:yyyyMMdd_HHmmss}.txt"),
+                new[] { "FluxFlow walk log: the walker's last 30 s, one line a step (80 ms). Bars: (x, y on a 2560x1440 screen, health).", header, "" }
+                    .Concat(lines));
+            return "Walk log saved.";
+        }
+        catch (Exception ex)
+        {
+            return "Walk log failed: " + ex.GetType().Name;
+        }
+    }
 
     /// <summary>
     /// Saves what the walker sees (minimap with the arrow and markers marked, and the monster bars) next to the other F9 files.
