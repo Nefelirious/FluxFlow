@@ -44,7 +44,7 @@ static class SchemaTests
         s.ActiveRoute = 1;
 
         var names = SettingsSchema.All.Select(d => d.Name).ToList();
-        T.Check(names.Count == names.Distinct().Count() && names.Count == 56, "56 settings, no name twice", names.Count.ToString());
+        T.Check(names.Count == names.Distinct().Count() && names.Count == 60, "60 settings, no name twice", names.Count.ToString());
         var fresh = Settings.FromJson("{}"); fresh.Normalize();
         T.Check(!fresh.WalkAvoidLava && SettingsSchema.Export(fresh)["walk.avoidLava"] is false,
             "an older settings file walks straight through lava (Back out of lava starts off)");
@@ -52,9 +52,11 @@ static class SchemaTests
         T.Check(!fresh.WalkDash && ex["walk.dash"] is false && (string)ex["walk.dashKey"]! == "Q" && ex["walk.dashEvery"] is int every && every == 6,
             "an older settings file: Dash starts off, on the Q key, at most every 6 s");
         T.Check(fresh.WalkMouseTurn && ex["walk.mouseTurn"] is true, "an older settings file turns with the mouse (it falls back to the arrow keys by itself)");
+        T.Check(ex["walk.keepWeapon"] is true && (string)ex["walk.weaponKey"]! == "1" && ex["walk.keepSprint"] is true && (string)ex["walk.sprintKey"]! == "Shift",
+            "an older settings file: weapon and sprint kept on, on 1 and Shift");
         T.Check(!SettingsSchema.TryApply(s, "walk.dashEvery", J("2"), out _) && SettingsSchema.TryApply(s, "walk.dashEvery", J("8"), out _) && s.WalkDashEvery == 8,
             "dash every: 3 s at least");
-        T.Check(SettingsSchema.Describe() is System.Collections.IEnumerable d && d.Cast<object>().Count() == 56, "describe lists every setting");
+        T.Check(SettingsSchema.Describe() is System.Collections.IEnumerable d && d.Cast<object>().Count() == 60, "describe lists every setting");
         var exported = SettingsSchema.Export(s);
         T.Check(names.All(exported.ContainsKey), "every setting is exported");
         var copy = new Settings(); copy.Normalize(); copy.ActiveRoute = 1;

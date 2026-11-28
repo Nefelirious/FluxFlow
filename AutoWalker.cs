@@ -39,6 +39,12 @@ sealed class AutoWalker : IDisposable
     public double DashEvery { get; set; } = 6;
     /// <summary>Turn the camera with the mouse (much faster) if it follows it; tested when Auto-walk starts. Else the arrow keys.</summary>
     public bool TurnWithMouse { get; set; } = true;
+    /// <summary>After dying the weapon is put away: press <see cref="WeaponKey"/> when hotbar slot 1 is not in hand (checked after).</summary>
+    public bool KeepWeapon { get; set; } = true;
+    public Keys WeaponKey { get; set; } = Keys.D1;
+    /// <summary>After dying sprint (a toggle) is off: press <see cref="SprintKey"/> when walking is clearly slower than usual.</summary>
+    public bool KeepSprint { get; set; } = true;
+    public Keys SprintKey { get; set; } = Keys.ShiftKey;
     /// <summary>What smart hunting has learned. It keeps learning while Hunt is on, even with SmartHunt off.</summary>
     public MobBook Book { get; set; } = new();
     /// <summary>All XP gained so far by the XP counter, or null while the XP counter is off (then nothing is learned).</summary>
@@ -110,6 +116,7 @@ sealed class AutoWalker : IDisposable
         var clock = Stopwatch.StartNew();
         var cfg = new WalkBrain.Settings();
         var brain = new WalkBrain(cfg);
+        var weapon = new WeaponWatch();
         lock (_logLock) _log.Clear();
         HashSet<int> pids = new();
         long nextPidRefresh = 0;
@@ -159,6 +166,7 @@ sealed class AutoWalker : IDisposable
                     cfg.Dash = Dash;
                     cfg.DashEvery = DashEvery;
                     cfg.TurnWithMouse = TurnWithMouse;
+                    cfg.KeepSprint = KeepSprint;
                     cfg.ReachPx = ReachPx;
                     cfg.StopBarY = StopBarY;
                     cfg.AimX = AimX;
@@ -196,6 +204,8 @@ sealed class AutoWalker : IDisposable
                     }
                     Execute(cmd, clock, ref lastJumpMs);
                     AddLog(brain.LogLine(obs, cmd));
+                    if (cmd.Sprint) AddLog($"{obs.Now:0.00} sprint key pressed ({(Keys)SprintKey})");
+                    if (KeepWeapon && Hunt && tick % 25 == 3) KeepWeaponInHand(client, obs.Now, weapon);
                     if (tick % 25 == 1) lock (_logLock) _logHeader = brain.LogHeader();
                     _gate = cmd.AttackGate;
                     _status = cmd.Status;
@@ -280,6 +290,7 @@ sealed class AutoWalker : IDisposable
         }
 
         if (cmd.Dash) TapKey(DashKey);
+        if (cmd.Sprint) TapKey(SprintKey);
 
         if (cmd.TurnMs != 0 && cmd.Mouse)
         {
@@ -358,6 +369,47 @@ sealed class AutoWalker : IDisposable
     }
 
     /// <summary>Is the game's "The lava burns!" warning on screen?</summary>
+    /// <summary>What the weapon check knows (one per run).</summary>
+    sealed class WeaponWatch
+    {
+        public int NotInHand;                 // checks in a row that saw it put away
+        public double PressedAt = -1, WaitUntil = -100;
+        public int Fails;                     // presses after which it was still not in hand
+        public bool GivenUp;
+    }
+
+    /// <summary>
+    /// After dying the weapon is put away and clicking does nothing (28.11: hours of hitting the air). Every 2 s it looks
+    /// at the hotbar; put away on two looks in a row: press the weapon key, then check it is in hand. Not in hand after
+    /// the press: wait a minute and try once more, then leave it (the key toggles the weapon, so it never keeps pressing).
+    /// </summary>
+    void KeepWeaponInHand(Rectangle client, double now, WeaponWatch w)
+    {
+        if (w.GivenUp) return;
+        Rectangle a = Hotbar.AreaIn(client.Size);
+        PixFrame? shot = Grab(new Rectangle(client.X + a.X, client.Y + a.Y, a.Width, a.Height));
+        Hotbar.Hand hand = shot == null ? Hotbar.Hand.Unknown : Hotbar.FirstSlot(Hotbar.ToRef(shot));
+        if (w.PressedAt >= 0)
+        {
+            if (hand == Hotbar.Hand.InHand) { AddLog($"{now:0.00} weapon in hand again"); w.PressedAt = -1; w.Fails = 0; }
+            else if (now - w.PressedAt > 1.5)
+            {
+                w.PressedAt = -1;
+                w.Fails++;
+                w.WaitUntil = now + 60;
+                AddLog($"{now:0.00} weapon key pressed, but slot 1 is still not in hand ({hand})");
+                if (w.Fails >= 2) { w.GivenUp = true; AddLog($"{now:0.00} weapon: not trying again this run"); }
+            }
+            return;
+        }
+        if (hand != Hotbar.Hand.NotInHand) { w.NotInHand = 0; return; }
+        if (++w.NotInHand < 2 || now < w.WaitUntil) return;
+        TapKey(WeaponKey);
+        w.PressedAt = now;
+        w.NotInHand = 0;
+        AddLog($"{now:0.00} weapon put away (slot 1 not in hand): pressed {WeaponKey}");
+    }
+
     static bool ReadLava(Rectangle client)
     {
         Rectangle a = LavaBanner.AreaIn(client.Size);

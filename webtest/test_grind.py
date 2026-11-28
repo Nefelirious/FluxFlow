@@ -93,3 +93,11 @@ def test_turn_with_the_mouse_switch(app):
     a.click('#card-walk details.more summary')
     a.click('[data-setting="walk.mouseTurn"]')
     assert a.sent[-1] == {'t': 'set', 'name': 'walk.mouseTurn', 'value': False}
+def test_weapon_and_sprint_switches(app):
+    a = app.open('busy'); a.goto('grind')
+    a.click('[data-setting="walk.keepWeapon"]')
+    assert a.sent[-1] == {'t': 'set', 'name': 'walk.keepWeapon', 'value': False}
+    a.click('[data-setting="walk.keepSprint"]')
+    assert a.sent[-1] == {'t': 'set', 'name': 'walk.keepSprint', 'value': False}
+    a.click('#card-walk details.more summary')
+    assert a.text('[data-setting="walk.weaponKey"]') == 'Key: 1'

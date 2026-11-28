@@ -77,6 +77,10 @@ They work from anywhere, also while the game is in front.
   - **Back out of lava:** off by default, so it runs straight through lava. That hurts the least when your route has
     to cross lava. When it's on, it backs out when "The lava burns!" shows and remembers the spot, so it walks around
     it on the next lap. If there is no way around, it walks through and warns you.
+  - **Take the weapon out again (on):** after dying the game puts your weapon away. It checks the hotbar every 2 s and
+    presses the weapon key (1) when slot 1 is not in hand, then checks it worked (it never keeps pressing).
+  - **Keep sprint on (on):** after dying sprint is off. When you walk clearly slower than usual for a few seconds it
+    presses the sprint key (Shift) once; if that did not make you faster, it presses it again to undo it.
   - **Dash:** off by default. Presses the dash key (Q) on long walks between stops and to cross lava. It remembers
     where lava burned you, and next lap it dashes just before that spot, so the shadow covers the crossing. It never
     dashes while fighting, waiting at a stop or near a stop.

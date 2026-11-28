@@ -176,6 +176,11 @@ function walkCard() {
     row('Dash', toggle('walk.dash'),
       'Presses the dash key on long walks and to cross lava. It remembers where lava burned you and dashes just before ' +
       'it next time. Never while fighting.'),
+    row('Take the weapon out again', toggle('walk.keepWeapon'),
+      'After dying the weapon is put away: it presses the weapon key (1) when slot 1 is not in hand, and checks it worked.'),
+    row('Keep sprint on', toggle('walk.keepSprint'),
+      'After dying sprint is off: it presses the sprint key (Shift) once when walking is clearly slower than usual, and ' +
+      'presses it again if that did not help.'),
     fineTuning(),
     el('p', 'note', 'Shift-Lock must be on: the character turns with the camera, and the minimap arrow shows where it ' +
       'faces. Where monsters come to you, make a route with just one marker where you want to stand and turn on Hunt: ' +
@@ -196,11 +201,13 @@ function fineTuning() {
     row('Turn with the mouse', toggle('walk.mouseTurn'),
       'Much faster turning. If the camera does not follow the mouse, it uses the arrow keys. Takes effect when Auto-walk starts.'),
     row('Dash key', keyField('walk.dashKey')),
+    row('Weapon key', keyField('walk.weaponKey')),
+    row('Sprint key', keyField('walk.sprintKey')),
     row('Dash at most every', stepper('walk.dashEvery', { suffix: ' s' })),
     el('p', 'note', 'A higher Stop at stops closer to a monster. Aim at is where on the screen a monster straight ahead ' +
       'shows. Measured for a 2560x1440 window. At the start it turns the camera a little to learn how fast the arrow keys ' +
       'turn (with the mouse, else the arrow keys); it only looks at the screen, moves the mouse sideways and presses W, S, ' +
-      'Space, the arrow keys and (with Dash on) the dash key. Dash at ' +
+      'Space, the arrow keys, and (when needed) the dash, weapon and sprint keys. Dash at ' +
       'most every: the shadow lasts about 3 s and needs about 3 s to be ready again, so 6 s. If it does something odd, press F9 ' +
       'in the game and send the pictures from the debug folder.'),
   );

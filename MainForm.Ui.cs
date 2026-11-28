@@ -181,6 +181,10 @@ partial class MainForm
             case "walk.dashKey":
             case "walk.dashEvery":
             case "walk.mouseTurn":
+            case "walk.keepWeapon":
+            case "walk.weaponKey":
+            case "walk.keepSprint":
+            case "walk.sprintKey":
             case "walk.stopY":
             case "walk.aimX":
             case "walk.reach":

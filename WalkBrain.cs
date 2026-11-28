@@ -45,6 +45,7 @@ sealed class WalkBrain
         public bool Dash;                     // press the dash key (the game's shadow mode) on long walks and to cross lava
         public double DashEvery = 6;          // at most this often (s): the shadow lasts about 3 s, then about 3 s cooldown
         public bool TurnWithMouse;            // turn the camera with the mouse if it follows (tested at the start), else the arrow keys
+        public bool KeepSprint;               // sprint is a toggle: press it when walking is clearly slower than usual (after dying)
         public float ReachPx = 4f;            // a stop counts as reached this close (minimap pixels)
         public float StopBarY = 625f;         // chase until the monster's bar is this low on screen (2560x1440 scale)
         public float AimX = 1230f;            // the screen x where something straight ahead of the character shows
@@ -69,6 +70,7 @@ sealed class WalkBrain
         public int TurnMs;                    // turn units: + hold RIGHT arrow this many ms (never more than TickMs), - LEFT;
                                               // with Mouse: move the mouse this many steps right (+) or left (-)
         public bool Mouse;                    // TurnMs is mouse steps, not arrow-key milliseconds
+        public bool Sprint;                   // tap the sprint key (it toggles sprint)
         public bool Dash;                     // tap the dash key
         public string Status = "";
     }
@@ -393,6 +395,7 @@ sealed class WalkBrain
 
         DetectStuck(cmd);
         if (s.Dash) Dash(cmd, o);
+        if (s.KeepSprint) KeepSprint(cmd);
         if (cmd.Forward && !lavaMove) fwdSinceBack++;
         Finish(cmd);
         return cmd;
@@ -638,6 +641,82 @@ sealed class WalkBrain
     }
 
     void NoHarmProgress() { noHarmSince = -1; stepCloserUntil = -1; }
+
+    // ------------------------------------------------------------------ sprint
+    // 28.11: killed at 5 am, you come back on the same spot but with sprint off (and the weapon put away): it walked on
+    // slowly for hours. Sprint is a toggle, so it is only pressed when walking straight has been clearly slower than usual
+    // (under 70%) for 4 s in a row, and then checked: no faster afterwards (slowed by something else) = press again to
+    // undo, learn the usual speed again and leave it for 3 minutes.
+    readonly List<double> walkSpeeds = new();     // usual walking speeds, one a second while walking straight (last 240)
+    readonly Queue<(double t, PointF p)> straightWalk = new();
+    readonly List<double> afterSprintPress = new();
+    int slowSeconds;
+    double straightTurned;                        // degrees turned since the straight stretch began
+    double sprintPressedAt = -1, sprintPauseUntil = -100;
+    public int SprintPresses;
+    public int SpeedSamples => walkSpeeds.Count;
+
+    double UsualSpeed()
+    {
+        if (walkSpeeds.Count < 15) return 0;
+        var sorted = walkSpeeds.OrderBy(v => v).ToList();
+        return sorted[(int)(sorted.Count * 0.7)];
+    }
+
+    void KeepSprint(Cmd cmd)
+    {
+        // (small steering corrections are fine: under 20 degrees in all over the second)
+        double turned = Math.Abs(cmd.TurnMs * TurnRate / 1000);
+        bool walking = cmd.Forward && !cmd.Back && turned < 10 && Pos.HasValue && !Lost &&
+                       now - lastDashAt > ShadowSeconds + 0.5 && curPhase == null && recovery.Count == 0;
+        if (walking && straightWalk.Count > 0) straightTurned += turned;
+        if (!walking || straightTurned > 20) { straightWalk.Clear(); straightTurned = 0; if (!walking) return; }
+        straightWalk.Enqueue((now, Pos!.Value));
+        var first = straightWalk.Peek();
+        if (now - first.t < 1.0) return;
+        double v = Dist(Pos.Value.X - first.p.X, Pos.Value.Y - first.p.Y) / (now - first.t);
+        straightWalk.Clear();
+        straightTurned = 0;
+        straightWalk.Enqueue((now, Pos.Value));
+        if (v < 0.5) return;                       // not moving: stuck, not slow
+
+        if (sprintPressedAt >= 0)
+        {
+            afterSprintPress.Add(v);
+            if (now - sprintPressedAt < 2.5 || afterSprintPress.Count < 2) return;
+            double after = afterSprintPress.Average(), usualNow = UsualSpeed();
+            if (after < usualNow * 0.85)
+            {
+                cmd.Sprint = true;                 // no faster: undo the press
+                SprintPresses++;
+                sprintPauseUntil = now + 180;
+                walkSpeeds.Clear();
+                if (cmd.Status.Length > 0) cmd.Status += " (slow, but sprint did not help: undone)";
+            }
+            else if (cmd.Status.Length > 0) cmd.Status += " (sprint back on)";
+            sprintPressedAt = -1;
+            afterSprintPress.Clear();
+            return;
+        }
+
+        double usual = UsualSpeed();
+        if (usual > 0 && v < usual * 0.7) slowSeconds++;
+        else
+        {
+            slowSeconds = 0;
+            walkSpeeds.Add(v);
+            if (walkSpeeds.Count > 240) walkSpeeds.RemoveAt(0);
+        }
+        if (usual > 0 && slowSeconds >= 4 && now >= sprintPauseUntil)
+        {
+            cmd.Sprint = true;
+            SprintPresses++;
+            sprintPressedAt = now;
+            slowSeconds = 0;
+            afterSprintPress.Clear();
+            if (cmd.Status.Length > 0) cmd.Status += " (walking slowly: pressing sprint)";
+        }
+    }
 
     // ------------------------------------------------------------------ F9 walk log
     /// <summary>The first line of the F9 walk log: how it turns, and the screen settings.</summary>

@@ -37,7 +37,11 @@ sealed class WalkSim
     public bool InShadow => Now < shadowUntil;
     public double BarMissChance;                 // a bar is not found on a look (damage numbers, effects, text over it)
     public double BarBob;                        // bars bob up and down by up to this many px (moving, getting hit)
-    public HashSet<int> Unreachable = new();     // monsters (by index) that cannot be hit: on a ledge, across lava...
+    public HashSet<int> Unreachable = new();
+    // Sprint: on at the start, the sprint key toggles it, dying turns it off. Without it you walk at WalkFactor.
+    public bool Sprinting = true, SprintWorks = true;
+    public double WalkFactor = 0.6, SlowGround = 1.0;   // SlowGround: something slowing you that sprint does not fix
+    public int SprintPresses;     // monsters (by index) that cannot be hit: on a ledge, across lava...
     public int BarsEvery = 2;
     public IReadOnlyList<MobFinder.Bar>? LastSeenBars;   // the bars the walker was given on its last look (null: no look)                    // look for monster bars every Nth step (as the real walker does)
     int observeCount;
@@ -131,6 +135,7 @@ sealed class WalkSim
         LastDash = c.Dash;
         LastGate = c.AttackGate;
         LastForward = c.Forward;
+        if (c.Sprint) { SprintPresses++; if (SprintWorks) Sprinting = !Sprinting; }
         if (c.Dash)
         {
             if (Now >= dashReadyAt) { shadowUntil = Now + DashSeconds; dashReadyAt = shadowUntil + DashCooldown; Dashes++; }
@@ -143,7 +148,7 @@ sealed class WalkSim
         if (v != 0)
         {
             double hr = Heading * Math.PI / 180;
-            double sp = Speed * (InShadow ? DashSpeedUp : 1);
+            double sp = Speed * (InShadow ? DashSpeedUp : 1) * (Sprinting ? 1 : WalkFactor) * SlowGround;
             double nx = X + Math.Sin(hr) * sp * v * dt, ny = Y - Math.Cos(hr) * sp * v * dt;
             if (!Blocked(nx, ny, jumping)) { X = nx; Y = ny; if (c.Forward) ForwardSeconds += dt; }
         }

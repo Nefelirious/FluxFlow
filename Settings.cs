@@ -64,6 +64,10 @@ sealed class Settings
     public int WalkDashKey { get; set; } = 0;             // System.Windows.Forms.Keys value (0 = not set yet: Q)
     public int WalkDashEvery { get; set; } = 6;           // at most this often (s): shadow about 3 s + cooldown about 3 s
     public bool WalkMouseTurn { get; set; } = true;       // turn the camera with the mouse (faster), if it follows it
+    public bool WalkKeepWeapon { get; set; } = true;      // weapon (hotbar slot 1) put away (after dying): press its key
+    public int WalkWeaponKey { get; set; } = 0;           // Keys value (0 = not set yet: 1)
+    public bool WalkKeepSprint { get; set; } = true;      // walking clearly slower than usual (sprint off after dying): press sprint
+    public int WalkSprintKey { get; set; } = 0;           // Keys value (0 = not set yet: Shift)
     public MobBook.Saved? MobBook { get; set; }           // what smart hunting has learned about monster types
 
     // ---- Not saved: they only live while the app runs
@@ -99,6 +103,8 @@ sealed class Settings
 
         if (AfkKey == 0) AfkKey = 0x20;   // Space
         if (WalkDashKey == 0) WalkDashKey = 0x51;   // Q
+        if (WalkWeaponKey == 0) WalkWeaponKey = 0x31;   // 1
+        if (WalkSprintKey == 0) WalkSprintKey = 0x10;   // Shift
     }
 
     public static Settings Load() => LoadFrom(FilePath);

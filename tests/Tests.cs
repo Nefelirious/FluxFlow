@@ -51,6 +51,7 @@ static class T
             ("crop", CropTests),
             ("lava", LavaTests),
             ("charged", ChargedTests),
+            ("hotbar", HotbarTests),
             ("scaled", ScaledTests),
             ("route", RouteTests.Run),
             ("brain", BrainTests.Run),
@@ -284,6 +285,28 @@ static class T
         var ch4 = MobFinder.Find(Load("ch4"));
         Check(ch4.Count == 1 && Math.Abs(ch4[0].CenterX - 227.5f) <= 6 && Math.Abs(ch4[0].TopY - 121) <= 2,
             "ch4: the Charged Damned Knight in cyan light is found", string.Join(" ", ch4.Select(b => $"({b.CenterX:0},{b.TopY:0})")));
+    }
+
+    // ------------------------------------------------------------------------------------------------ hotbar (weapon in hand)
+    static void HotbarTests()
+    {
+        // The hotbar strip of F9 pictures (Hotbar.Area at the 1440 scale): the slot in hand has a bright gold frame.
+        foreach (var (name, what) in new[] { ("hb1", "3 slots, 28.11 03:41"), ("hb2", "4 slots, 10:05"), ("hb3", "4 slots, 12:08") })
+        {
+            var hand = Hotbar.FirstSlot(Load(name));
+            Check(hand == Hotbar.Hand.InHand, $"{name}: the weapon (slot 1) is in hand ({what})", hand.ToString());
+        }
+        // the 12:08 strip with slot 1's frame made as dim as the others: put away
+        var away = Hotbar.FirstSlot(Load("hb4"));
+        Check(away == Hotbar.Hand.NotInHand, "hb4: slot 1 as dim as the others: the weapon is put away", away.ToString());
+        // a strip of the game scene: no hotbar there, so it does not know (and nothing is pressed)
+        var none = Hotbar.FirstSlot(Load("hb5"));
+        Check(none == Hotbar.Hand.Unknown, "hb5: no hotbar in the picture: unknown", none.ToString());
+        // a whole black picture, and one of a single gold line (no slots): unknown
+        Check(Hotbar.FirstSlot(new PixFrame(800, 70)) == Hotbar.Hand.Unknown, "a black picture: unknown");
+        var line = new PixFrame(800, 70);
+        for (int x = 100; x < 700; x++) line.Set(x, 30, 171, 147, 92);
+        Check(Hotbar.FirstSlot(line) == Hotbar.Hand.Unknown, "one long gold line (no slots): unknown");
     }
 
     // ------------------------------------------------------------------------------------------------ lava warning

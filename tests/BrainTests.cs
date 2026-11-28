@@ -377,6 +377,33 @@ static class BrainTests
             }
         }
 
+        // 24 -------------------------------------------------------------- sprint back on after dying
+        {
+            // 28.11: killed at 5 am; you come back on the same spot, but sprint was off (and the weapon put away), and it
+            // walked on slowly for hours. Sprint is a toggle (Shift), so it must press it only when it is clearly off.
+            (WalkSim sim, int pressesBefore) Walk(bool keep, Action<WalkSim> at40)
+            {
+                var (map, sim) = Course();
+                map.Route.AddRange(new[] { 1, 2, 3 });
+                var brain = new WalkBrain(new WalkBrain.Settings { Map = map, DwellSeconds = 0.5, AttackAtStops = false, KeepSprint = keep });
+                sim.Run(brain, 40);
+                int before = sim.SprintPresses;
+                at40(sim);
+                sim.Run(brain, 100);
+                return (sim, before);
+            }
+            var died = Walk(true, s => s.Sprinting = false);
+            T.Check(died.pressesBefore == 0 && died.sim.Sprinting && died.sim.SprintPresses == 1,
+                "after dying (sprint off): it presses sprint once and it is back on",
+                $"{died.pressesBefore} presses before, {died.sim.SprintPresses - died.pressesBefore} after, sprinting {died.sim.Sprinting}");
+            var ground = Walk(true, s => s.SlowGround = 0.5);
+            T.Check(ground.sim.Sprinting && ground.sim.SprintPresses - ground.pressesBefore <= 2,
+                "slow for another reason (sprint does not help): it undoes its press and leaves it",
+                $"{ground.sim.SprintPresses - ground.pressesBefore} presses, sprinting {ground.sim.Sprinting}");
+            var off = Walk(false, s => s.Sprinting = false);
+            T.Check(off.sim.SprintPresses == 0, "Keep sprint on switched off: it never presses sprint", $"{off.sim.SprintPresses} presses");
+        }
+
         // 23 -------------------------------------------------------------- a monster it cannot hurt (out of reach)
         {
             // F9 walk log of 28.11 12:08: 30 s standing and hitting a monster whose bar looked close but whose health never
@@ -438,6 +465,7 @@ static class BrainTests
         {
             // From the F9 walk logs: a monster's bar is gone on the next look because it died. It must go for the next
             // monster near it, not walk on towards the dead one (past other monsters) or turn far away to the next stop.
+            int sprintPresses = 0;
             int Kills(bool mouse, out int pastClose)
             {
                 var sim = new WalkSim { X = 0, Y = 0, Heading = 0, BarMissChance = 0.2, BarBob = 30, MobSpeed = 2 };
@@ -449,7 +477,7 @@ static class BrainTests
                     sim.Mobs.Add((Math.Sin(a) * r, -Math.Cos(a) * r, 1.0, 0));
                     sim.MobKinds.Add((57, false, 10, 0.1));             // dies in about one hit
                 }
-                var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true, TurnWithMouse = mouse });
+                var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true, TurnWithMouse = mouse, KeepSprint = true });
                 sim.Run(brain, 8, () => brain.Calibrated);
                 int k0 = sim.Kills, past = 0;
                 sim.OnTick = (b, dt) =>
@@ -467,6 +495,7 @@ static class BrainTests
                 };
                 sim.Run(brain, 120);
                 pastClose = past;
+                sprintPresses = sim.SprintPresses;
                 return sim.Kills - k0;
             }
             foreach (bool mouse in new[] { false, true })
@@ -474,6 +503,8 @@ static class BrainTests
                 int kills = Kills(mouse, out int past);
                 // (before: 25-37 kills and 15-62 steps walking past a close monster. Kills vary a lot here, 21-41: without
                 // a route it may chase monsters far from where new ones show up)
+                T.Check(sprintPresses == 0, $"hunting in a crowd with Keep sprint on ({(mouse ? "mouse" : "arrow keys")}): it never presses sprint (it stays on)",
+                    $"{sprintPresses} presses");
                 T.Check(kills >= 15 && past <= 20, $"one-hit kills in a crowd ({(mouse ? "mouse" : "arrow keys")}): on to the next monster, not walking past them",
                     $"{kills} kills in 2 minutes, {past} steps walking on past a close monster");
             }
