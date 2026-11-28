@@ -147,6 +147,17 @@ sealed class WalkBrain
     double headingSeen;                       // the minimap heading when the target was last seen
     double afterFight;                        // degrees still to look round after a fight before walking on (Hunt)
     int missedLooks;                          // looks in a row our monster was not found on
+    bool pickedSame;                          // PickTarget picked the monster we were after (not another one)
+    // A monster it cannot hurt (F9 walk log 28.11 12:08: 30 s hitting one whose health stayed at about 70%, out of reach).
+    // "No harm since": fighting near monsters without progress since then. Progress: a monster's health went down (by
+    // 15%: readings wobble 5-10%), or one being hit disappeared for good (a kill: Imps go from 100% to gone in one hit).
+    // Not near a monster for 2 s, or walked off: no longer counting. After a while it steps closer, then leaves that way.
+    double noHarmSince = -1, stepCloserUntil = -1;
+    PointF? noHarmPos;
+    float targetFirstHp;                      // the target's health when it was first picked (or last went down)
+    double ignoreBearing, ignoreUntil = -100;
+    PointF? ignorePos;
+    const double NoHarmStepSeconds = 6, NoHarmLeaveSeconds = 10, NoHarmIgnoreSeconds = 30;
     // A monster behind: the way it turns to it (+1 right, -1 left, 0 = none yet), kept until the monster shows in front.
     // Right behind, its bar is near the middle of the screen and which side it is on flips with every small turn.
     int behindDir;
@@ -261,6 +272,9 @@ sealed class WalkBrain
             if (o.Bars.Any(b => b.TopY >= s.StopBarY - 120)) monsterNearAt = now;
             IReadOnlyList<MobFinder.Bar> bars = lavaWays.Count == 0 || !s.AvoidLava ? o.Bars : o.Bars.Where(b => !TowardLava(b)).ToList();
             if (now < ignoreBehindUntil) bars = bars.Where(b => b.TopY <= 900).ToList();
+            if (now < ignoreUntil && (ignorePos == null || Pos == null || Dist(Pos.Value.X - ignorePos.Value.X, Pos.Value.Y - ignorePos.Value.Y) < 8))
+                // (and any right behind or beside us: that is most likely it too, we stood right next to it)
+                bars = bars.Where(b => b.TopY <= 900 && Math.Abs(AngDiff(Norm(heading + YawOf(b)), ignoreBearing)) > 20).ToList();
             if (bars.Count > 0)
             {
                 // (null: our monster was not found on this look, but it was seen just now: keep going for it)
@@ -268,10 +282,16 @@ sealed class WalkBrain
                 {
                     missedLooks = 0;
                     if (target == null) afterFight = 0;   // a monster in sight: no more looking round for one
+                    if (!pickedSame) targetFirstHp = picked.Hp;
+                    else if (picked.Hp < targetFirstHp - 0.15f) { targetFirstHp = picked.Hp; NoHarmProgress(); }
                     target = picked; targetTime = now; targetYawSeen = YawOf(picked); turnedSinceSeen = 0; headingSeen = heading;
                 }
             }
-            else if (o.Bars.Count > 0 || now - targetTime > 0.8) target = null;
+            else if (o.Bars.Count > 0 || now - targetTime > 0.8)
+            {
+                if (target is MobFinder.Bar gone && gone.TopY >= s.StopBarY - 120 && gone.TopY <= 900 && now - targetTime > 0.3) NoHarmProgress();
+                target = null;
+            }
         }
         TargetSeen = target != null && now - targetTime <= 0.8;
 
@@ -307,6 +327,8 @@ sealed class WalkBrain
         }
         else recentPos.Clear();
 
+        if (noHarmSince >= 0 && (now - lastNearTime > 2 ||
+            (noHarmPos is PointF np && Pos is PointF pp && Dist(pp.X - np.X, pp.Y - np.Y) > 6))) NoHarmProgress();
         bool chasing = s.Hunt && TargetSeen && target != null && now >= noChaseUntil;
         if (!chasing) behindDir = 0;
         bool haveRoute = s.Map != null && s.Map.Route.Count > 0;
@@ -615,6 +637,8 @@ sealed class WalkBrain
             : $"Walking to stop {WaypointIndex + 1} of {map.Route.Count} ({dist:0} px away)" + (detourSide != 0 ? ", around lava" : "");
     }
 
+    void NoHarmProgress() { noHarmSince = -1; stepCloserUntil = -1; }
+
     // ------------------------------------------------------------------ F9 walk log
     /// <summary>The first line of the F9 walk log: how it turns, and the screen settings.</summary>
     public string LogHeader() =>
@@ -826,6 +850,7 @@ sealed class WalkBrain
     /// </summary>
     MobFinder.Bar? PickTarget(IReadOnlyList<MobFinder.Bar> bars)
     {
+        pickedSame = false;
         // Real bars are never this high on screen; ignore anything above it.
         var cands = bars.Where(b => b.TopY >= 150).ToList();
         if (cands.Count == 0) cands = bars.ToList();
@@ -894,20 +919,25 @@ sealed class WalkBrain
                 bool otherNear = cands.Any(b => b.TopY <= 900 && b.TopY >= s.StopBarY - 120);
                 bool other = cands.Any(b => b.TopY <= 900);
                 missedLooks++;
-                if (old.Hp <= 0.2f || (oldNear && (otherNear ? missedLooks >= 2 : other && missedLooks >= 3))) return fresh;
+                if (old.Hp <= 0.2f || (oldNear && (otherNear ? missedLooks >= 2 : other && missedLooks >= 3)))
+                {
+                    if (oldNear) NoHarmProgress();        // gone for good while being hit: killed
+                    return fresh;
+                }
                 return null;
             }
             // fighting it (close): stay on it until it is gone, whatever else shows up (bars bob as monsters move and get hit)
-            if (same.HasValue && same.Value.TopY >= s.StopBarY - 120) return same.Value;
+            if (same.HasValue && same.Value.TopY >= s.StopBarY - 120) { pickedSame = true; return same.Value; }
             if (same.HasValue)
             {
                 if (score == null)
                 {
                     // (a lot: 100 px. Bars bob up and down as monsters move, and two at about the same distance swapped)
-                    if (fresh.TopY < same.Value.TopY + 100) return same.Value;
+                    if (fresh.TopY < same.Value.TopY + 100) { pickedSame = true; return same.Value; }
                 }
                 else if (same.Value.TopY >= s.StopBarY - 120 || score(same.Value) * 1.25 >= score(fresh))
                 {
+                    pickedSame = true;
                     return same.Value;
                 }
             }
@@ -966,6 +996,27 @@ sealed class WalkBrain
         bool seenJustNow = now - targetTime < 0.2;
         bool nearIt = t.TopY >= s.StopBarY - 120;
         cmd.Forward = !close && seenJustNow && Math.Abs(yaw) < (nearIt ? 12 : 25);
+        // Hitting monsters close by without any progress (see noHarmSince): out of reach. Step closer once; if that does
+        // not help either, leave it (and monsters that way) alone for a while and look round for another one.
+        if (nearIt && t.TopY <= 900 && noHarmSince < 0) { noHarmSince = now; noHarmPos = Pos; stepCloserUntil = -1; }
+        if (noHarmSince >= 0)
+        {
+            double noHarm = now - noHarmSince;
+            if (noHarm > NoHarmLeaveSeconds)
+            {
+                ignoreBearing = Norm(heading + yaw);
+                ignoreUntil = now + NoHarmIgnoreSeconds;
+                ignorePos = Pos;
+                target = null;
+                noHarmSince = -1;
+                afterFight = 360;
+                cmd.Forward = false;
+                cmd.Status = Status = "Cannot hurt that monster: looking for another";
+                return;
+            }
+            if (noHarm > NoHarmStepSeconds && stepCloserUntil < 0) stepCloserUntil = now + 1.0;
+            if (stepCloserUntil >= 0 && now < stepCloserUntil && Math.Abs(yaw) < 25) cmd.Forward = true;
+        }
         bool near = t.TopY >= s.StopBarY - 120 && Math.Abs(yaw) < 25;
         if (near) lastNearTime = now;
         cmd.AttackGate = near || now - lastNearTime < 0.6;

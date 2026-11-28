@@ -377,6 +377,27 @@ static class BrainTests
             }
         }
 
+        // 23 -------------------------------------------------------------- a monster it cannot hurt (out of reach)
+        {
+            // F9 walk log of 28.11 12:08: 30 s standing and hitting a monster whose bar looked close but whose health never
+            // went down (about 70% the whole time). It must step closer, and then leave it for one it can hurt.
+            foreach (bool mouse in new[] { false, true })
+            {
+                var sim = new WalkSim { X = 0, Y = 0, Heading = 0, Respawn = false };
+                sim.Mobs.Add((0, -4 * WalkSim.PxPerStud, 0.7, 0));                          // straight ahead, bar looks close
+                sim.Unreachable.Add(0);
+                double a = 120 * Math.PI / 180, r = 14 * WalkSim.PxPerStud;
+                sim.Mobs.Add((Math.Sin(a) * r, -Math.Cos(a) * r, 1.0, 0));                 // another one, behind to the right
+                var brain = new WalkBrain(new WalkBrain.Settings { Hunt = true, TurnWithMouse = mouse });
+                sim.Run(brain, 8, () => brain.Calibrated);
+                double t0 = sim.Now, onIt = 0;
+                sim.OnTick = (b, dt) => { if (b.Status == "Fighting" && sim.Mobs[1].hp > 0) onIt += dt; };
+                sim.Run(brain, 60, () => sim.Kills >= 1);
+                T.Check(sim.Kills >= 1 && sim.Now - t0 < 30, $"a monster it cannot hurt ({(mouse ? "mouse" : "arrow keys")}): leaves it and kills another",
+                    $"killed the other after {sim.Now - t0:0} s, {onIt:0} s hitting the one out of reach");
+            }
+        }
+
         // 21 -------------------------------------------------------------- the game's mouse: big moves only partly arrive
         {
             // From the F9 walk logs: small moves turned about 0.27 degrees a step, big ones (200-700 steps at once) about

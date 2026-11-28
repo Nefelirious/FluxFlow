@@ -27,10 +27,11 @@ static class MobFinder
     // next to a burning tree. Only the hue is checked. The frame is orange: green between 17% and 78% of red, almost no
     // blue. The fill is red: green under a quarter of red.
     // A "charged" monster (a mutation) has steel-blue frame lines instead (about 56,94,123): blue strongest, green about
-    // three quarters of it, red about half. The cyan glow under charged monsters is greener (green nearly equal to blue).
+    // three quarters of it, red about half; in cyan light on the ground brighter and greener (83,151,168: green 90% of
+    // blue). The cyan glow under charged monsters is close to that, but has no red fill between two lines, so it is no bar.
     static bool IsFrame(int r, int g, int b) =>
         (r >= 70 && b * 8 <= r + 8 && g * 100 >= r * 17 && g * 100 <= r * 78) ||
-        (b >= 80 && b <= 170 && g * 100 >= b * 62 && g * 100 <= b * 88 && r * 100 >= b * 30 && r * 100 <= b * 70);
+        (b >= 80 && b <= 210 && g * 100 >= b * 62 && g * 100 <= b * 94 && r * 100 >= b * 30 && r * 100 <= b * 70);
     static bool IsFill(int r, int g, int b) => r >= 80 && g * 4 <= r && b * 5 <= r;
     static float Orange(int r, int g) => r <= 0 ? 0f : g / (float)r;
 

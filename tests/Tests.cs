@@ -279,6 +279,11 @@ static class T
         var ch3 = MobFinder.Find(Load("ch3"));
         Check(ch3.Count == 1 && Math.Abs(ch3[0].CenterX - 230.5f) <= 6 && Math.Abs(ch3[0].TopY - 85) <= 2,
             "ch3: the Charged Damned Knight is found", string.Join(" ", ch3.Select(b => $"({b.CenterX:0},{b.TopY:0})")));
+        // F9 picture of 28.11 10:05: a Charged Damned Knight near cyan light on the ground; its frame lines are a brighter
+        // cyan (83,151,168: green 90% of blue) and it was not found
+        var ch4 = MobFinder.Find(Load("ch4"));
+        Check(ch4.Count == 1 && Math.Abs(ch4[0].CenterX - 227.5f) <= 6 && Math.Abs(ch4[0].TopY - 121) <= 2,
+            "ch4: the Charged Damned Knight in cyan light is found", string.Join(" ", ch4.Select(b => $"({b.CenterX:0},{b.TopY:0})")));
     }
 
     // ------------------------------------------------------------------------------------------------ lava warning

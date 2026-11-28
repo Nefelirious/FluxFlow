@@ -37,6 +37,7 @@ sealed class WalkSim
     public bool InShadow => Now < shadowUntil;
     public double BarMissChance;                 // a bar is not found on a look (damage numbers, effects, text over it)
     public double BarBob;                        // bars bob up and down by up to this many px (moving, getting hit)
+    public HashSet<int> Unreachable = new();     // monsters (by index) that cannot be hit: on a ledge, across lava...
     public int BarsEvery = 2;
     public IReadOnlyList<MobFinder.Bar>? LastSeenBars;   // the bars the walker was given on its last look (null: no look)                    // look for monster bars every Nth step (as the real walker does)
     int observeCount;
@@ -154,7 +155,7 @@ sealed class WalkSim
             for (int i = 0; i < Mobs.Count; i++)
             {
                 var m = Mobs[i];
-                if (m.hp <= 0) continue;
+                if (m.hp <= 0 || Unreachable.Contains(i)) continue;
                 double dx = m.x - X, dy = m.y - Y, hr = Heading * Math.PI / 180;
                 double fd = (dx * Math.Sin(hr) + dy * -Math.Cos(hr)) / PxPerStud, ld = (dx * Math.Cos(hr) + dy * Math.Sin(hr)) / PxPerStud;
                 if (fd > 0 && fd < 6.5 && Math.Abs(ld) < 4)
