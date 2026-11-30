@@ -554,6 +554,16 @@ sealed class AutoWalker : IDisposable
             }
             text += $"\r\n  lava warning: {(ReadLava(client) ? "SEEN" : "not seen")}";
 
+            // weapon (hotbar slot 1)
+            Rectangle ha = Hotbar.AreaIn(client.Size);
+            PixFrame? hs = Grab(new Rectangle(client.X + ha.X, client.Y + ha.Y, ha.Width, ha.Height));
+            if (hs != null)
+            {
+                Hotbar.Hand hand = Hotbar.FirstSlot(Hotbar.ToRef(hs), out int slots, out double ratio);
+                string said = hand switch { Hotbar.Hand.InHand => "in hand", Hotbar.Hand.NotInHand => "PUT AWAY", _ => "not known" };
+                text += $"\r\n  weapon (slot 1): {said}" + (slots > 0 ? $" ({slots} slots, slot 1 frame {ratio:0.00} times as bright as the others)" : " (hotbar not found)");
+            }
+
             File.WriteAllText(Path.Combine(dir, $"walk-{stamp}.txt"), text);
             return $"Walk debug saved in {dir}.";
         }

@@ -18,16 +18,23 @@ static class Hotbar
 
     const int MinRun = 30, MaxRun = 70;            // a slot's top edge is about 45 px of gold
     const int MinGap = 55, MaxGap = 95;            // from one slot to the next, about 73 px
+    const int MaxOffCentre = 20;                   // the bar is centred on the window (and so on Area)
 
     static bool IsGold(int r, int g, int b) => r >= 70 && g * 100 >= r * 72 && g * 100 <= r * 95 && b * 100 >= r * 38 && b * 100 <= r * 68;
 
     /// <summary>Is the weapon in hand, on this picture of <see cref="Area"/> (800x70 at the 1440 scale)?</summary>
-    public static Hand FirstSlot(PixFrame f)
+    public static Hand FirstSlot(PixFrame f) => FirstSlot(f, out _, out _);
+
+    /// <summary>As <see cref="FirstSlot(PixFrame)"/>, also giving how many slots it found and slot 1's frame brightness
+    /// next to the others' (0 when not found), for the F9 text.</summary>
+    public static Hand FirstSlot(PixFrame f, out int slots, out double ratio)
     {
-        // rows that show at least two slot edges at regular gaps; the brightness of each slot's edge on them
-        List<float>? starts = null;               // the slots' left ends, from the first such row
-        var sums = new List<(double sum, int n)>();
-        int rows = 0;
+        slots = 0;
+        ratio = 0;
+        // Rows that show at least two slot edges at regular gaps, centred like the bar. Sand is gold-coloured too, so a
+        // row of sand can look like two slot edges (30.11, The Burning Sands): the rows are put in groups that have
+        // their edges in the same places, and the group seen on the most rows is the hotbar.
+        var groups = new List<(List<int> starts, List<List<double>> bright)>();
         for (int y = 0; y < f.H; y++)
         {
             var runs = new List<(int x0, int x1, double bright)>();
@@ -58,27 +65,24 @@ static class Hotbar
                 if (gap < MinGap || gap > MaxGap) { regular = false; break; }
             }
             if (!regular) continue;
-            if (starts == null)
-            {
-                starts = runs.Select(r => (float)r.x0).ToList();
-                foreach (var _ in runs) sums.Add((0, 0));
-            }
-            // line this row's runs up with the slots found first (a pixel or two either way)
-            foreach (var run in runs)
-            {
-                int slot = starts.FindIndex(sx => Math.Abs(sx - run.x0) <= 8);
-                if (slot < 0) continue;
-                sums[slot] = (sums[slot].sum + run.bright, sums[slot].n + 1);
-            }
-            rows++;
+            double centre = (runs[0].x0 + runs[^1].x1) / 2.0;
+            if (Math.Abs(centre - f.W / 2.0) > MaxOffCentre) continue;
+            // the same slots as a group found before (a pixel or two either way), or a new group
+            int gi = groups.FindIndex(g => g.starts.Count == runs.Count && g.starts.Zip(runs, (sx, r) => Math.Abs(sx - r.x0) <= 8).All(ok => ok));
+            if (gi < 0) { groups.Add((runs.Select(r => r.x0).ToList(), new List<List<double>>())); gi = groups.Count - 1; }
+            groups[gi].bright.Add(runs.Select(r => r.bright).ToList());
         }
-        if (starts == null || rows < 2 || sums.Count < 2 || sums.Any(s => s.n == 0)) return Hand.Unknown;
+        if (groups.Count == 0) return Hand.Unknown;
+        var best = groups.OrderByDescending(g => g.bright.Count).First();
+        if (best.bright.Count < 2 || best.starts.Count < 2) return Hand.Unknown;
 
-        double first = sums[0].sum / sums[0].n;
-        var others = sums.Skip(1).Select(s => s.sum / s.n).OrderBy(v => v).ToList();
+        slots = best.starts.Count;
+        var means = Enumerable.Range(0, slots).Select(i => best.bright.Average(row => row[i])).ToList();
+        double first = means[0];
+        var others = means.Skip(1).OrderBy(v => v).ToList();
         double median = others[others.Count / 2];
         if (median <= 0) return Hand.Unknown;
-        double ratio = first / median;
+        ratio = first / median;
         if (ratio >= 1.3) return Hand.InHand;
         if (ratio >= 0.85 && ratio <= 1.12) return Hand.NotInHand;
         return Hand.Unknown;

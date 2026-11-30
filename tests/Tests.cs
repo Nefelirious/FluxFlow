@@ -299,6 +299,25 @@ static class T
         // the 12:08 strip with slot 1's frame made as dim as the others: put away
         var away = Hotbar.FirstSlot(Load("hb4"));
         Check(away == Hotbar.Hand.NotInHand, "hb4: slot 1 as dim as the others: the weapon is put away", away.ToString());
+        // 30.11, The Burning Sands (F9): sand is gold-coloured too. Put away for real (press 1, F9), and in hand again.
+        var hb6 = Hotbar.FirstSlot(Load("hb6"));
+        Check(hb6 == Hotbar.Hand.NotInHand, "hb6: sand behind the hotbar, weapon put away for real", hb6.ToString());
+        var hb7 = Hotbar.FirstSlot(Load("hb7"));
+        Check(hb7 == Hotbar.Hand.InHand, "hb7: sand behind the hotbar and the skill row above it, weapon in hand", hb7.ToString());
+        // boss picture: sand rows above the slots look like two short gold lines; the weapon is in hand
+        // (it said 'put away' there, which would have pressed 1 and put the weapon away)
+        var hb8 = Hotbar.FirstSlot(Load("hb8"));
+        Check(hb8 == Hotbar.Hand.InHand, "hb8: gold sand lines above the slots are not taken for the hotbar; weapon in hand", hb8.ToString());
+        // for the F9 text: how many slots and how bright slot 1's frame is next to the others
+        Hotbar.FirstSlot(Load("hb7"), out int hb7Slots, out double hb7Ratio);
+        Check(hb7Slots == 4 && hb7Ratio > 1.4 && hb7Ratio < 1.7, "hb7: 4 slots, slot 1 about 1.5 times as bright", $"{hb7Slots} slots, {hb7Ratio:0.00}");
+        Hotbar.FirstSlot(Load("hb6"), out int hb6Slots, out double hb6Ratio);
+        Check(hb6Slots == 4 && Math.Abs(hb6Ratio - 1) < 0.05, "hb6: 4 slots, slot 1 as bright as the others", $"{hb6Slots} slots, {hb6Ratio:0.00}");
+        // the same sand lines alone (slots covered): not known, never 'put away'
+        var sandOnly = Load("hb8");
+        for (int y = 26; y < 70; y++) for (int x = 0; x < 800; x++) sandOnly.Set(x, y, 40, 40, 40);
+        var so = Hotbar.FirstSlot(sandOnly);
+        Check(so == Hotbar.Hand.Unknown, "sand lines with no slots under them: unknown", so.ToString());
         // a strip of the game scene: no hotbar there, so it does not know (and nothing is pressed)
         var none = Hotbar.FirstSlot(Load("hb5"));
         Check(none == Hotbar.Hand.Unknown, "hb5: no hotbar in the picture: unknown", none.ToString());
