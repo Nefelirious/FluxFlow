@@ -22,6 +22,7 @@ static class MobFinder
     const int FrameHeight = 14;     // distance between the top line and the bottom line of the frame
     const int FullWidth = 130;      // width of the frame's top line when nothing covers it
     const int MinTopRun = 40;       // shortest piece of top line we trust (the name text or effects can cover parts)
+    const int HudLeft = 2150, HudBottom = 300;     // the minimap and the area name, top right (rows of the band)
 
     // The bars are lit by the scene, so their brightness changes a lot: dark red in Purgatory's event light, bright orange
     // next to a burning tree. Only the hue is checked. The frame is orange: green between 17% and 78% of red, almost no
@@ -35,18 +36,59 @@ static class MobFinder
     static bool IsFill(int r, int g, int b) => r >= 80 && g * 4 <= r && b * 5 <= r;
     static float Orange(int r, int g) => r <= 0 ? 0f : g / (float)r;
 
+    // The end-game areas (The Burning Sands, The Blue City) show the bars in other light again: the frame is gold
+    // (about 141,123,57 in the dark city, 175,107,50 over bright sand) and the fill a paler red (149,49,46; 205,84,55).
+    // Gold like that is also the colour of sand, so a gold pixel only counts as a frame line when the bar's inside is two
+    // rows further in: red fill, or the dark empty part of a hurt monster's bar. These bars are looked for in a second
+    // pass, so the bars the first pass finds (and what it leaves alone) do not change.
+    static bool IsGold(int r, int g, int b) => r >= 70 && g <= r && b <= g && g * 100 >= r * 50 && b * 100 <= r * 72;
+    static bool IsPaleFill(int r, int g, int b) => r >= 80 && g * 100 <= r * 47 && b * 100 <= r * 50;
+    static bool IsInside(int r, int g, int b) => IsPaleFill(r, g, b) || (r < 45 && g < 45 && b < 45);
+
+    // What each pixel is, worked out once per picture: both passes look at every pixel.
+    const byte CFrame = 1, CGold = 2, CInside = 4;
+
+    [ThreadStatic] static byte[]? clsBuffer;
+
+    static byte[] Classify(PixFrame f)
+    {
+        int n = f.W * f.H;
+        var cls = clsBuffer is { } buf && buf.Length >= n ? buf : (clsBuffer = new byte[n]);
+        byte[] px = f.Bgra;
+        for (int i = 0, p = 0; i < n; i++, p += 4)
+        {
+            int b = px[p], g = px[p + 1], r = px[p + 2];
+            byte c = IsFrame(r, g, b) ? CFrame : (byte)0;     // (a charged bar's blue frame can have little red)
+            if (r < 70) c |= r < 45 && g < 45 && b < 45 ? CInside : (byte)0;     // too dark for gold or fill
+            else if (IsGold(r, g, b)) c |= CGold;
+            else if (IsPaleFill(r, g, b)) c |= CInside;
+            cls[i] = c;
+        }
+        return cls;
+    }
+
+    /// <summary>Is (x, y) a frame line? <paramref name="inward"/> is +2 for a top line, -2 for a bottom line: where the
+    /// bar's inside is. The second pass (<paramref name="gold"/>) wants a gold line with the inside next to it.</summary>
+    static bool IsLine(PixFrame f, byte[] cls, int x, int y, int inward, bool gold)
+    {
+        byte c = cls[y * f.W + x];
+        if (!gold) return (c & CFrame) != 0;
+        if ((c & CGold) == 0) return false;
+        int yi = y + inward;
+        return yi >= 0 && yi < f.H && (cls[yi * f.W + x] & CInside) != 0;
+    }
+
     /// <summary>
     /// Is column x part of a bar whose top line is at row top and bottom line at row bottom? Both lines are frame-coloured
     /// there and everything between them is clearly redder than the lines (the fill, or the dark empty part of a hurt
     /// monster's bar). Fire and lava next to a bar are orange from top to bottom, so they fail this.
     /// </summary>
-    static bool IsBarColumn(PixFrame f, int x, int top, int bottom)
+    static bool IsBarColumn(PixFrame f, byte[] cls, int x, int top, int bottom, bool gold)
     {
+        if (!IsLine(f, cls, x, top, 2, gold) || !IsLine(f, cls, x, bottom, -2, gold)) return false;
         f.Get(x, top, out int r, out int g, out int b);
-        if (!IsFrame(r, g, b)) return false;
         float lines = Orange(r, g);
         f.Get(x, bottom, out r, out g, out b);
-        if (!IsFrame(r, g, b)) return false;
         lines = Math.Min(lines, Orange(r, g));
         for (int y = top + 2; y <= bottom - 2; y++)
         {
@@ -60,12 +102,12 @@ static class MobFinder
     /// Is column x one of a frame's short sides: frame-coloured from just under the top line to just over the bottom line
     /// (and not a bar column)? Two bars side by side have two sides between them; a bar never has one inside.
     /// </summary>
-    static bool IsSide(PixFrame f, int x, int top, int bottom)
+    static bool IsSide(PixFrame f, int x, int top, int bottom, bool gold = false)
     {
         for (int y = top + 2; y <= bottom - 2; y++)
         {
             f.Get(x, y, out int r, out int g, out int b);
-            if (!IsFrame(r, g, b)) return false;
+            if (!IsFrame(r, g, b) && !(gold && IsGold(r, g, b))) return false;
         }
         return true;
     }
@@ -154,7 +196,14 @@ static class MobFinder
     {
         var bars = new List<Bar>();
         if (f.W < 200 || f.H < 60) return bars;
+        byte[] cls = Classify(f);
+        Find(f, cls, bars, gold: false);
+        Find(f, cls, bars, gold: true);
+        return bars;
+    }
 
+    static void Find(PixFrame f, byte[] cls, List<Bar> bars, bool gold)
+    {
         // 1. Pieces of long horizontal lines in the frame colour, per row (small gaps are bridged).
         var runsByRow = new List<(int y, int x0, int x1)>[f.H];
         for (int y = 0; y < f.H; y++)
@@ -164,11 +213,7 @@ static class MobFinder
             for (int x = 0; x <= f.W; x++)
             {
                 bool hit = false;
-                if (x < f.W)
-                {
-                    f.Get(x, y, out int r, out int g, out int b);
-                    hit = IsFrame(r, g, b);
-                }
+                if (x < f.W) hit = IsLine(f, cls, x, y, 2, gold);
                 if (hit)
                 {
                     if (start < 0) start = x;
@@ -201,6 +246,15 @@ static class MobFinder
                 }
                 i = j;
                 if (topCount < MinTopRun) continue;
+                // A gold line much longer than a bar is the edge of a banner or a panel ("The lava burns!"), not a bar.
+                // And a bar's gold top line is one unbroken line: gold letters over red (the banner's text) leave gaps.
+                if (gold)
+                {
+                    if (x1 - x0 + 1 > FullWidth + 20) continue;
+                    int solid = 0;
+                    for (int x = x0; x <= x1; x++) if (IsLine(f, cls, x, y, 2, true)) solid++;
+                    if (solid * 10 < (x1 - x0 + 1) * 9) continue;
+                }
 
                 int lo = Math.Max(0, x0 - 6), hi = Math.Min(f.W - 1, Math.Max(x1 + 6, x0 + FullWidth + 16));
 
@@ -210,10 +264,7 @@ static class MobFinder
                 {
                     int count = 0;
                     for (int x = lo; x <= hi; x++)
-                    {
-                        f.Get(x, yy, out int r, out int g, out int b);
-                        if (IsFrame(r, g, b)) count++;
-                    }
+                        if (IsLine(f, cls, x, yy, -2, gold)) count++;
                     if (count > bottom) { bottom = count; by = yy; }
                 }
                 if (bottom < 25) continue;
@@ -228,13 +279,13 @@ static class MobFinder
                 {
                     bool open = found.Count > 0 && !side;
                     if (x > hi && !(open && x - found[^1].Left + 1 <= FullWidth + 14)) break;
-                    if (!IsBarColumn(f, x, y, by))
+                    if (!IsBarColumn(f, cls, x, y, by, gold))
                     {
-                        side |= IsSide(f, x, y, by);
+                        side |= IsSide(f, x, y, by, gold);
                         continue;
                     }
                     int start = x;
-                    while (x + 1 < f.W && IsBarColumn(f, x + 1, y, by)) x++;
+                    while (x + 1 < f.W && IsBarColumn(f, cls, x + 1, y, by, gold)) x++;
                     if (open && x - found[^1].Left + 1 <= FullWidth + 14)
                         found[^1] = (found[^1].Left, x, found[^1].Columns + x - start + 1);
                     else if (start > hi)
@@ -247,16 +298,15 @@ static class MobFinder
                 foreach (var (left, right, columns) in found)
                 {
                     if (columns < 40 || right - left + 1 < 60 || right - left + 1 > FullWidth + 14) continue;
-                    if (TryBar(f, y, by, left, right, bars) is Bar bar) bars.Add(bar);
+                    if (TryBar(f, y, by, left, right, bars, gold) is Bar bar) bars.Add(bar);
                 }
             }
         }
-        return bars;
     }
 
     /// <summary>The bar between columns left and right (top line at row top, bottom line at row bottom), or null if there
     /// is not enough red fill in it or it is one already found.</summary>
-    static Bar? TryBar(PixFrame f, int top, int bottom, int left, int right, List<Bar> bars)
+    static Bar? TryBar(PixFrame f, int top, int bottom, int left, int right, List<Bar> bars, bool gold)
     {
         // red fill between the lines, and how far it reaches (the health left)
         int fill = 0, fx1 = left - 1;
@@ -266,14 +316,17 @@ static class MobFinder
             for (int fy = top + 2; fy <= bottom - 2; fy++)
             {
                 f.Get(x, fy, out int r, out int g, out int b);
-                if (IsFill(r, g, b)) inColumn++;
+                if (gold ? IsPaleFill(r, g, b) : IsFill(r, g, b)) inColumn++;
             }
             fill += inColumn;
-            if (inColumn >= 4) fx1 = x;
+            // (the HP numbers in a gold-framed bar can cover all but 2 or 3 rows of the fill's end)
+            if (inColumn >= (gold ? 2 : 4)) fx1 = x;
         }
         if (fill < 80) return null;
 
         float center = (left + right) / 2f;
+        // The minimap's gold frame over the red-to-black strip of the area name looks like a gold bar too (Purgatory).
+        if (gold && center >= HudLeft && top < HudBottom) return null;
         // already have this bar (a thick frame line shows on two rows)?
         foreach (Bar b in bars)
             if (Math.Abs(b.TopY - top) <= 3 && Math.Abs(b.CenterX - center) <= 40) return null;

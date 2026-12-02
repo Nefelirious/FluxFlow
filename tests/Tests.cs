@@ -390,6 +390,31 @@ static class T
             Check(found.Count == want2.Length, $"{pic}: {want2.Length} bar(s) and nothing else", got);
         }
 
+        // The end-game areas (F9 snapshots, 2.12): the bars have a gold frame with the HP numbers inside, and the light
+        // changes them again: orange-gold over the bright sand of The Burning Sands, pale gold in the dark Blue City.
+        // 'maybe' bars are ones a person sees only in part (cut off by the window edge, covered by another bar, or behind a
+        // wall): finding them or not is both fine. Anything else found is wrong.
+        var endGame = new (string pic, (float x, float y, float hp)[] bars, (float x, float y)[] maybe)[] {
+            ("bs1", new[] { (1028f, 502f, 1f), (1938f, 594f, 1f) }, new[] { (2493f, 631f) }),        // Mummies; one at the right edge
+            ("bs2", new[] { (634f, 505f, 1f), (1679.5f, 593f, 1f) }, new[] { (602f, 487f) }),        // one bar half covered by another
+            ("bc1", new[] { (1346.5f, 271f, 1f) }, Array.Empty<(float, float)>()),                  // Bluebound Guardian, not hit yet
+            ("bc2", new[] { (1240f, 378f, 0.48f) }, new[] { (1637f, 321f) }),                        // hit (480750 / 1000000); one behind a wall
+            ("bc3", new[] { (1243.5f, 351f, 0.675f) }, Array.Empty<(float, float)>()),               // hit (675469 / 1000000), boss bar above
+        };
+        foreach (var (pic, want3, maybe) in endGame)
+        {
+            var found = MobFinder.FindInWindow(Load(pic));
+            string got = string.Join(" ", found.Select(b => $"({b.CenterX:0},{b.TopY:0} hp {b.Hp:0.00} name {b.LabelWidth})"));
+            foreach (var (x, y, hp) in want3)
+            {
+                var bar = found.FirstOrDefault(b => Math.Abs(b.CenterX - x) <= 10 && Math.Abs(b.TopY - y) <= 3);
+                Check(bar.Hp > 0 && Math.Abs(bar.Hp - hp) <= 0.07f, $"{pic}: bar at ({x},{y}) found, about {hp:P0} health", got);
+            }
+            int others = found.Count(b => !want3.Any(w => Math.Abs(b.CenterX - w.x) <= 10 && Math.Abs(b.TopY - w.y) <= 3)
+                                       && !maybe.Any(m => Math.Abs(b.CenterX - m.x) <= 20 && Math.Abs(b.TopY - m.y) <= 3));
+            Check(others == 0, $"{pic}: nothing else is taken for a bar", got);
+        }
+
         // ...and they read the same as in daylight: health left, and the name's width and colour (for smart hunting)
         var pg4 = MobFinder.FindInWindow(Load("pg4"));
         MobFinder.Bar At(List<MobFinder.Bar> l, float x, float y) => l.FirstOrDefault(b => Math.Abs(b.CenterX - x) <= 10 && Math.Abs(b.TopY - y) <= 3);
@@ -457,6 +482,14 @@ static class T
         var sw = System.Diagnostics.Stopwatch.StartNew();
         for (int i = 0; i < 5; i++) MobFinder.Find(band);
         Console.WriteLine($"  info  finding monster bars in a 2560x1160 picture: {sw.Elapsed.TotalMilliseconds / 5:0} ms each");
+        foreach (var pic in new[] { "bs1", "bc1" })
+        {
+            var b2 = Load(pic).Crop(0, 120, 2560, 1160);
+            MobFinder.Find(b2);
+            sw.Restart();
+            for (int i = 0; i < 5; i++) MobFinder.Find(b2);
+            Console.WriteLine($"  info  ... in {pic}: {sw.Elapsed.TotalMilliseconds / 5:0} ms each");
+        }
         var mm = Load("s4").Crop(2245, 30, 286, 286);
         sw.Restart();
         for (int i = 0; i < 20; i++) MinimapReader.Read(mm);
